@@ -126,7 +126,10 @@ try:
     gps_tx_pin = getattr(config, "PIN_GPS_TX", 0)
     gps_rx_pin = getattr(config, "PIN_GPS_RX", 1)
     gps_baud = getattr(config, "GPS_BAUDRATE", 9600)
-    gps_uart = machine.UART(0, baudrate=gps_baud, tx=machine.Pin(gps_tx_pin), rx=machine.Pin(gps_rx_pin), timeout=10)
+    try:
+        gps_uart = machine.UART(0, baudrate=gps_baud, tx=machine.Pin(gps_tx_pin), rx=machine.Pin(gps_rx_pin), timeout=10, rxbuf=2048)
+    except TypeError:
+        gps_uart = machine.UART(0, baudrate=gps_baud, tx=machine.Pin(gps_tx_pin), rx=machine.Pin(gps_rx_pin), timeout=10)
     print(">> Khoi tao UART0 GPS thanh cong (GP0-TX, GP1-RX, 9600 baud)")
 except Exception as e:
     print(">> Loi khoi tao UART GPS:", e)
@@ -360,17 +363,35 @@ def connect_wifi_auto():
 gps_buffer = b""
 last_gps_diag_ms = 0
 
+def _verify_nmea_checksum(line_str):
+    try:
+        if not line_str.startswith("$") or "*" not in line_str:
+            return False
+        body, cs_hex = line_str[1:].split("*", 1)
+        if len(cs_hex) < 2:
+            return False
+        calc = 0
+        for ch in body:
+            calc ^= ord(ch)
+        return calc == int(cs_hex[:2], 16)
+    except Exception:
+        return False
+
 def parse_nmea_coord(coord_str, direction):
     try:
         dot = coord_str.find('.')
-        if dot < 0: return None
+        if dot < 2: return None
         deg_len = dot - 2
         deg = float(coord_str[:deg_len])
         minutes = float(coord_str[deg_len:])
         val = deg + (minutes / 60.0)
         if direction in ['S', 'W']:
             val = -val
-        return round(val, 5)
+        if val == 0.0 or val < -180.0 or val > 180.0:
+            return None
+        if direction in ['N', 'S'] and (val < -90.0 or val > 90.0):
+            return None
+        return round(val, 6)
     except Exception:
         return None
 
@@ -393,8 +414,8 @@ def poll_gps():
             if chunk:
                 state["gps_rx_bytes"] = state.get("gps_rx_bytes", 0) + len(chunk)
                 gps_buffer += chunk
-                if len(gps_buffer) > 512:
-                    gps_buffer = gps_buffer[-256:]
+                if len(gps_buffer) > 2048:
+                    gps_buffer = gps_buffer[-1024:]
 
                 while b"\n" in gps_buffer:
                     line, gps_buffer = gps_buffer.split(b"\n", 1)
@@ -406,9 +427,15 @@ def poll_gps():
                     except Exception:
                         continue
 
+                    if "*" in line_str and not _verify_nmea_checksum(line_str):
+                        continue
+
+                    # Bo phan checksum *HH truoc khi tach dau phay
+                    clean_line = line_str.split("*", 1)[0]
+
                     # 1. Ban tin RMC: $..RMC,time,status,lat,N/S,lon,E/W,speed_knots,course,date,...
-                    if len(line_str) > 6 and line_str[3:6] == "RMC":
-                        parts = line_str.split(",")
+                    if len(clean_line) > 6 and clean_line[3:6] == "RMC":
+                        parts = clean_line.split(",")
                         if len(parts) >= 8:
                             status = parts[2] # A = Valid (Fix), V = Void (No fix)
                             if status == 'A' and parts[3] and parts[5]:
@@ -433,21 +460,24 @@ def poll_gps():
                                     pass
                             elif status == 'V':
                                 # Neu tam thoi mat khoa, duy tri toa do cu neu vua fix duoi 60 giay
-                                if time.ticks_diff(time.ticks_ms(), state.get("gps_last_fix_ms", 0)) > 60000:
+                                if state.get("gps_fixed") and time.ticks_diff(time.ticks_ms(), state.get("gps_last_fix_ms", 0)) > 60000:
                                     state["gps_fixed"] = False
+                                    state["gps_src"] = "NONE"
+                                    resolve_auto_location()
 
                     # 2. Ban tin GGA: $..GGA,time,lat,N/S,lon,E/W,fix_quality,num_sats,hdop,alt,M,...
-                    elif len(line_str) > 6 and line_str[3:6] == "GGA":
-                        parts = line_str.split(",")
+                    elif len(clean_line) > 6 and clean_line[3:6] == "GGA":
+                        parts = clean_line.split(",")
                         if len(parts) >= 10:
                             sats = parts[7]
                             if sats.isdigit():
                                 state["gps_sats"] = int(sats)
                             fix_q = parts[6]
-                            if fix_q in ['1', '2'] and parts[2] and parts[4]:
+                            if fix_q in ['1', '2', '3'] and parts[2] and parts[4]:
                                 lat = parse_nmea_coord(parts[2], parts[3])
                                 lon = parse_nmea_coord(parts[4], parts[5])
                                 if lat is not None and lon is not None:
+                                    was_fixed = state.get("gps_fixed", False)
                                     state["gps_fixed"] = True
                                     state["gps_lat"] = lat
                                     state["gps_lon"] = lon
@@ -455,6 +485,8 @@ def poll_gps():
                                     state["lon"] = lon
                                     state["gps_src"] = "SATELLITE"
                                     state["gps_last_fix_ms"] = time.ticks_ms()
+                                    if not was_fixed:
+                                        print("🛰️ [GPS-FIX] DA KHOA VE TINH THANH CONG! Lat={}, Lon={}".format(lat, lon))
                             try:
                                 if parts[9]:
                                     state["gps_alt_m"] = round(float(parts[9]), 1)
@@ -462,8 +494,8 @@ def poll_gps():
                                 pass
 
                     # 3. Ban tin GSV: $..GSV,total_msgs,msg_num,total_sats,... (So ve tinh tren bau troi)
-                    elif len(line_str) > 6 and line_str[3:6] == "GSV":
-                        parts = line_str.split(",")
+                    elif len(clean_line) > 6 and clean_line[3:6] == "GSV":
+                        parts = clean_line.split(",")
                         if len(parts) >= 4:
                             tot_sats = parts[3]
                             if tot_sats.isdigit():
@@ -720,14 +752,14 @@ def send_to_backend():
 
     loc_display = None
     if state.get("gps_fixed") and state.get("gps_lat") is not None:
-        loc_display = "GPS Vệ tinh ({:.4f}, {:.4f})".format(state["lat"], state["lon"])
+        loc_display = "GPS Vệ tinh ({:.6f}, {:.6f})".format(state["lat"], state["lon"])
     elif state.get("address"):
         if state["lat"] is not None and state["lon"] is not None:
-            loc_display = "{} ({:.4f}, {:.4f})".format(state["address"], state["lat"], state["lon"])
+            loc_display = "{} ({:.6f}, {:.6f})".format(state["address"], state["lat"], state["lon"])
         else:
             loc_display = state["address"]
     elif state["lat"] is not None and state["lon"] is not None:
-        loc_display = "({:.4f}, {:.4f})".format(state["lat"], state["lon"])
+        loc_display = "({:.6f}, {:.6f})".format(state["lat"], state["lon"])
 
     payload_obj = {
         "device_code": config.DEVICE_CODE,
@@ -965,7 +997,9 @@ def main():
         # 4. Gui so lieu len Backend C# theo chu ky (mac dinh 3s)
         if time.ticks_diff(now, last_send) >= state["interval"] * 1000:
             last_send = now
+            poll_gps()
             ok = send_to_backend()
+            poll_gps()
             if ok:
                 last_ok = time.ticks_ms()
                 state["offline"] = False

@@ -551,7 +551,7 @@ public class DataStore
 
                     if (string.IsNullOrWhiteSpace(locFromPayload) && latFromPayload.HasValue && lonFromPayload.HasValue)
                     {
-                        locFromPayload = $"GPS Vệ tinh ({latFromPayload.Value:F4}, {lonFromPayload.Value:F4})";
+                        locFromPayload = $"GPS Vệ tinh ({latFromPayload.Value:F6}, {lonFromPayload.Value:F6})";
                     }
                 }
                 catch (Exception ex)
