@@ -286,7 +286,10 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
     try {
       final note = await Session.I.setRelayMode(widget.station.id, m);
       if (mounted) toast(context, 'Đã chuyển sang ${_modeLabel(m)}. $note');
-      await widget.onChanged();
+      await Future.wait([
+        widget.onChanged(),
+        _loadActuators(),
+      ]);
     } catch (e) {
       if (mounted) toast(context, e.toString(), error: true);
     } finally {
@@ -409,12 +412,13 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
     final isEsp = s.isEsp32;
     final admin = Session.I.isAdmin;
     final wide = MediaQuery.sizeOf(context).width >= 900;
-    final voice = _voiceControlCard(s);
     final relay = _relayCard(s, admin);
-    final oled = _oledCard(s, admin);
+    final voice = _voiceControlCard(s);
     final sched = _schedulerCard(s);
-    final actuators = _actuatorsCard(s, admin);
-    final automations = _automationsCard(s);
+    final oled = _oledCard(s, admin);
+
+    final activeActCount = _displayActuators.where((a) => a.state).length;
+    final activeAutoCount = _automations.where((a) => a.isEnabled).length;
 
     return TabBody(onRefresh: () async {
       await Future.wait([
@@ -424,34 +428,93 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
         _loadAutomations(),
       ]);
     }, children: [
-      voice,
-      const SizedBox(height: 16),
-      actuators,
-      const SizedBox(height: 16),
-      automations,
-      const SizedBox(height: 16),
-      if (wide) ...[
+      // 1. DIEU KHIEN CHINH (Relay / Den LED + Giong noi AI)
+      if (wide)
         Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Expanded(child: relay),
           const SizedBox(width: 16),
-          Expanded(child: sched),
-        ]),
-        if (!isEsp) ...[
-          const SizedBox(height: 16),
-          oled,
-        ],
-      ] else ...[
+          Expanded(child: Column(children: [
+            voice,
+            const SizedBox(height: 16),
+            sched,
+          ])),
+        ])
+      else ...[
         relay,
-        const SizedBox(height: 16),
+        const SizedBox(height: 14),
+        voice,
+        const SizedBox(height: 14),
         sched,
-        if (!isEsp) ...[
-          const SizedBox(height: 16),
-          oled,
-        ],
       ],
-      const SizedBox(height: 16),
-      _logicCard(s),
+
+      // 2. MAN HINH OLED (Chi Pico 2 W)
+      if (!isEsp) ...[
+        const SizedBox(height: 14),
+        oled,
+      ],
+
+      // 3. MO RONG & TU DONG HOA (Thu gon gon gang, bam de mo chi tiet)
+      if (!isEsp) ...[
+        const SizedBox(height: 14),
+        _collapsibleSection(
+          icon: Icons.tune_rounded,
+          iconColor: AppColors.accent,
+          title: 'Cơ cấu chấp hành ngoại vi',
+          subtitle: 'Đang hoạt động: $activeActCount/${_displayActuators.length} thiết bị',
+          child: _actuatorsCard(s, admin),
+        ),
+      ],
+      const SizedBox(height: 12),
+      _collapsibleSection(
+        icon: Icons.auto_awesome_rounded,
+        iconColor: const Color(0xFF8B5CF6),
+        title: 'Kịch bản tự động hóa (IFTTT)',
+        subtitle: '$activeAutoCount kịch bản đang bật',
+        child: _automationsCard(s),
+      ),
+      const SizedBox(height: 12),
+      _collapsibleSection(
+        icon: Icons.rule_rounded,
+        iconColor: AppColors.ok,
+        title: 'Luật điều khiển tự động',
+        subtitle: isEsp ? 'ESP32 NodeMCU + DHT11 + LED' : ProfileStyle.of(s.profile).label,
+        child: _logicCard(s),
+      ),
     ]);
+  }
+
+  Widget _collapsibleSection({
+    required IconData icon,
+    required Color iconColor,
+    required String title,
+    required String subtitle,
+    required Widget child,
+  }) {
+    return Container(
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+          childrenPadding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+          leading: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: iconColor.withValues(alpha: 0.14),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Icon(icon, color: iconColor, size: 20),
+          ),
+          title: Text(title, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w800, color: AppColors.text)),
+          subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: AppColors.muted)),
+          children: [child],
+        ),
+      ),
+    );
   }
 
   Widget _schedulerCard(Station s) {
