@@ -58,6 +58,7 @@ public class ReadingsController : ControllerBase
         var probeTempList = records.Select(r => r.ProbeTemp).ToList();
         var picoTempList = records.Select(r => r.PicoTemp).ToList();
         var lightList = records.Select(r => (double?)r.LightPct).ToList();
+        var tdsList = records.Select(r => r.Tds.HasValue ? (double?)r.Tds.Value : null).ToList();
         var relayList = records.Select(r => r.RelayState == 1).ToList();
 
         return Ok(new
@@ -74,6 +75,7 @@ public class ReadingsController : ControllerBase
                 pico_temp = picoTempList,
                 light = lightList,
                 light_pct = lightList,
+                tds = tdsList,
                 relay = relayList
             }
         });

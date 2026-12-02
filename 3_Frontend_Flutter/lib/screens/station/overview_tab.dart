@@ -37,6 +37,10 @@ class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClient
       _environmentalHealthCard(s),
       const SizedBox(height: 16),
       _chart(s),
+      if (!s.isEsp32 && widget.series.tds.any((v) => v != null)) ...[
+        const SizedBox(height: 16),
+        _tdsTrendCard(s),
+      ],
       const SizedBox(height: 16),
       _stats(s),
     ]);
@@ -83,6 +87,13 @@ class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClient
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.text),
                 ),
+                if (isSatellite && (s.gpsAlt != null || s.gpsSpeed != null)) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    'Độ cao: ${fmt(s.gpsAlt ?? 0, 1)} m · Tốc độ: ${fmt(s.gpsSpeed ?? 0, 1)} km/h',
+                    style: const TextStyle(fontSize: 11, color: AppColors.accent, fontWeight: FontWeight.w600),
+                  ),
+                ],
               ],
             ),
           ),
@@ -557,6 +568,39 @@ class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClient
           ),
         ),
       ]),
+    );
+  }
+
+  // ------------------------------------------------------------------ bieu do xu huong TDS nuoc
+  Widget _tdsTrendCard(Station s) {
+    final vals = widget.series.tds;
+    final valid = vals.whereType<double>().toList();
+    if (valid.isEmpty) return const SizedBox.shrink();
+    final minV = valid.reduce((a, b) => a < b ? a : b);
+    final maxV = valid.reduce((a, b) => a > b ? a : b);
+    final curV = s.tds?.toDouble() ?? valid.last;
+    final Color c = curV > 500 ? AppColors.danger : (curV > 300 ? AppColors.warn : const Color(0xFF06B6D4));
+
+    return SectionCard(
+      title: 'Diễn biến độ sạch nước (TDS Meter)',
+      subtitle: 'Đơn vị ppm · Thấp nhất ${fmt(minV, 0)} · Cao nhất ${fmt(maxV, 0)} ppm',
+      trailing: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        decoration: BoxDecoration(
+          color: c.withValues(alpha: 0.14),
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: c.withValues(alpha: 0.35)),
+        ),
+        child: Text(
+          '${fmt(curV, 0)} ppm',
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: c, fontFeatures: tabular),
+        ),
+      ),
+      child: SizedBox(
+        height: 74,
+        width: double.infinity,
+        child: Sparkline(values: vals, color: c),
+      ),
     );
   }
 

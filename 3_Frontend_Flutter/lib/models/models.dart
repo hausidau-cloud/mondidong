@@ -383,7 +383,7 @@ class Station {
 
 class Series {
   final List<DateTime> t;
-  final List<double?> airTemp, airHum, dewPoint, probeTemp, picoTemp, light;
+  final List<double?> airTemp, airHum, dewPoint, probeTemp, picoTemp, light, tds;
   final List<bool> relay;
   final int bucket;
   Series({
@@ -394,6 +394,7 @@ class Series {
     required this.probeTemp,
     this.picoTemp = const [],
     this.light = const [],
+    this.tds = const [],
     required this.relay,
     required this.bucket,
   });
@@ -408,12 +409,13 @@ class Series {
       probeTemp: l('probe_temp'),
       picoTemp: l('pico_temp'),
       light: l('light').isNotEmpty ? l('light') : l('light_pct'),
+      tds: l('tds'),
       relay: ((j['relay'] as List?) ?? const []).map(toBool).toList(),
       bucket: bucket,
     );
   }
 
-  static Series empty() => Series(t: [], airTemp: [], airHum: [], dewPoint: [], probeTemp: [], picoTemp: [], light: [], relay: [], bucket: 0);
+  static Series empty() => Series(t: [], airTemp: [], airHum: [], dewPoint: [], probeTemp: [], picoTemp: [], light: [], tds: [], relay: [], bucket: 0);
 }
 
 class Reading {
