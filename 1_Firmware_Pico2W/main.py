@@ -637,28 +637,48 @@ def read_light():
     if percent_dark > 100: percent_dark = 100
     return raw, percent_dark
 
+_tds_ema = None
+
 def read_tds():
+    global _tds_ema
     if not tds_adc:
         return None
     try:
-        total = 0
-        samples = 8
-        for _ in range(samples):
-            total += tds_adc.read_u16()
+        # Doc 24 mau, loai bo gai nhieu xung bang loc Trung vi cat ngon (Trimmed Median)
+        buf = []
+        for _ in range(24):
+            buf.append(tds_adc.read_u16())
             time.sleep_ms(1)
-        raw = total // samples
+        buf.sort()
+        # Bo 6 mau thap nhat va 6 mau cao nhat, lay trung binh 12 mau giua
+        mid = buf[6:18]
+        raw = sum(mid) // len(mid)
         voltage = raw * 3.3 / 65535.0
 
-        # Bu nhiet do nuoc theo que DS18B20 (hoac 25°C)
-        t = state.get("probe") or 25.0
-        compensation = 1.0 + 0.02 * (t - 25.0)
-        v_comp = voltage / compensation
+        # Loc nhieu nen ADC khi dau do khong nhung nuoc
+        if voltage < 0.03:
+            tds_val = 0.0
+        else:
+            # Bu nhiet do nuoc theo que DS18B20 (hoac 25°C)
+            t = state.get("probe") or 25.0
+            compensation = 1.0 + 0.02 * (t - 25.0)
+            v_comp = voltage / compensation
 
-        # Cong thuc chuyen doi DFRobot TDS Meter (ppm)
-        tds_val = (133.42 * (v_comp ** 3) - 255.86 * (v_comp ** 2) + 857.39 * v_comp) * 0.5
-        if tds_val < 0:
-            tds_val = 0
-        tds_int = int(round(tds_val))
+            # Cong thuc chuyen doi DFRobot TDS Meter (ppm)
+            tds_val = (133.42 * (v_comp ** 3) - 255.86 * (v_comp ** 2) + 857.39 * v_comp) * 0.5
+            if tds_val < 0:
+                tds_val = 0.0
+
+        # Loc muot EMA theo thoi gian giup so do cuc ky on dinh
+        if _tds_ema is None:
+            _tds_ema = tds_val
+        elif abs(tds_val - _tds_ema) > 120:
+            # Neu thay doi dot ngot (moi nhung vao nuoc / rut ra), bam nhanh hon
+            _tds_ema = 0.65 * tds_val + 0.35 * _tds_ema
+        else:
+            _tds_ema = 0.2 * tds_val + 0.8 * _tds_ema
+
+        tds_int = int(round(_tds_ema))
         state["tds"] = tds_int
 
         if tds_int < 70:
