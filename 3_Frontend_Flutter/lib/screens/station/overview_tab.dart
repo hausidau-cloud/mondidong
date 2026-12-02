@@ -131,14 +131,18 @@ class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClient
       ];
     } else {
       // Tram Pico 2 W day du 4 cam bien (DS18B20 + SHT30 + Quang tro + TDS Meter nuoc) + Chip Pico
-      final tdsVal = s.tds?.toDouble() ?? 45.0;
-      final wq = s.waterQuality ?? (tdsVal < 70 ? 'Tinh khiết' : (tdsVal <= 300 ? 'Nước sạch' : (tdsVal <= 500 ? 'Nước cứng' : 'Ô nhiễm')));
-      final Color tdsColor = tdsVal > 500 ? AppColors.danger : (tdsVal > 300 ? AppColors.warn : const Color(0xFF06B6D4));
+      final tdsVal = s.tds?.toDouble();
+      final wq = tdsVal == null
+          ? 'Chưa có dữ liệu'
+          : (s.waterQuality ?? (tdsVal < 70 ? 'Tinh khiết' : (tdsVal <= 300 ? 'Nước sạch' : (tdsVal <= 500 ? 'Nước cứng' : 'Ô nhiễm'))));
+      final Color tdsColor = tdsVal == null
+          ? AppColors.off
+          : (tdsVal > 500 ? AppColors.danger : (tdsVal > 300 ? AppColors.warn : const Color(0xFF06B6D4)));
 
       items = [
         _G('DS18B20', p.probeLabel, s.probeTemp, '°C', 'Ngưỡng ${fmt(s.probeMin)} – ${fmt(s.probeMax)}°C',
             s.probeTemp == null ? 0 : (s.probeTemp! - pLo) / (pHi - pLo), s.probeTemp == null ? AppColors.off : (pOut ? AppColors.danger : AppColors.probe)),
-        _G('TDS METER', 'Độ sạch nước (TDS)', tdsVal, 'ppm', 'Chất lượng: $wq', (tdsVal) / 600.0, tdsColor),
+        _G('TDS METER', 'Độ sạch nước (TDS)', tdsVal, 'ppm', 'Chất lượng: $wq', tdsVal == null ? 0 : (tdsVal / 600.0).clamp(0.0, 1.0), tdsColor),
         _G('SHT30', 'Nhiệt độ không khí', s.airTemp, '°C', 'Tối đa ${fmt(s.airTempMax)}°C', (s.airTemp ?? 0) / (s.airTempMax * 1.25),
             (s.airTemp ?? 0) > s.airTempMax ? AppColors.danger : AppColors.air),
         _G('SHT30', 'Độ ẩm tương đối', s.airHum, '%', 'Tối đa ${fmt(s.airHumMax, 0)}%', (s.airHum ?? 0) / 100,
@@ -541,10 +545,14 @@ class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClient
             lines: lines.where((l) => !_hidden.contains(l.key)).toList(),
             thresholds: _hidden.contains('th')
                 ? const []
-                : [
-                    ChartThreshold(s.probeMax, 'Max', AppColors.danger),
-                    if (s.profile != 'cabinet') ChartThreshold(s.probeMin, 'Min', AppColors.danger.withValues(alpha: 0.7)),
-                  ],
+                : s.isEsp32
+                    ? [
+                        ChartThreshold(s.airTempMax, 'Max KK', AppColors.danger),
+                      ]
+                    : [
+                        ChartThreshold(s.probeMax, 'Max', AppColors.danger),
+                        if (s.profile != 'cabinet') ChartThreshold(s.probeMin, 'Min', AppColors.danger.withValues(alpha: 0.7)),
+                      ],
             bands: _hidden.contains('relay') ? const [] : sr.relay,
           ),
         ),

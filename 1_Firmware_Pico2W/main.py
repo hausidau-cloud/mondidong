@@ -746,6 +746,8 @@ def send_to_backend():
         "lat": state["lat"],
         "lon": state["lon"],
         "gps_sats": state.get("gps_sats", 0),
+        "gps_alt": state.get("gps_alt_m") or 0,
+        "gps_speed": state.get("gps_speed_kmh") or 0,
         "gps_src": state.get("gps_src", "NONE"),
         "location": loc_display,
     }

@@ -812,27 +812,36 @@ class StationCard extends StatelessWidget {
                 ),
                 if (!s.isEsp32) ...[
                   const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF06B6D4).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFF06B6D4).withValues(alpha: 0.25)),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.water_drop_rounded, size: 13, color: Color(0xFF06B6D4)),
-                        const SizedBox(width: 5),
-                        Text('TDS: ${s.tds ?? 45} ppm', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF06B6D4))),
-                        const SizedBox(width: 5),
-                        Text('· ${s.waterQuality ?? "Nước sạch"}', style: const TextStyle(fontSize: 10.5, color: AppColors.muted)),
-                        const Spacer(),
-                        if (s.gpsSats != null && s.gpsSats! > 0) ...[
-                          const Icon(Icons.satellite_alt_rounded, size: 12, color: AppColors.accent),
-                          const SizedBox(width: 3),
-                          Text('${s.gpsSats} vệ tinh', style: const TextStyle(fontSize: 10, color: AppColors.accent)),
+                  Opacity(
+                    opacity: offline ? 0.45 : 1,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF06B6D4).withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: const Color(0xFF06B6D4).withValues(alpha: 0.25)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.water_drop_rounded, size: 13, color: Color(0xFF06B6D4)),
+                          const SizedBox(width: 5),
+                          Text(
+                            s.tds != null ? 'TDS: ${s.tds} ppm' : 'TDS: -- ppm',
+                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: Color(0xFF06B6D4)),
+                          ),
+                          const SizedBox(width: 5),
+                          Text(
+                            '· ${s.tds != null ? (s.waterQuality ?? "Nước sạch") : "Chờ dữ liệu"}',
+                            style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+                          ),
+                          const Spacer(),
+                          if (s.gpsSats != null && s.gpsSats! > 0) ...[
+                            const Icon(Icons.satellite_alt_rounded, size: 12, color: AppColors.accent),
+                            const SizedBox(width: 3),
+                            Text('${s.gpsSats} vệ tinh', style: const TextStyle(fontSize: 10, color: AppColors.accent)),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ],

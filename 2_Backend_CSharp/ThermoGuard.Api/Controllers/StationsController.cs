@@ -126,7 +126,9 @@ public class StationsController : ControllerBase
             return Ok(new { ok = true, station = stDict, device = stDict });
         }
 
-        var source = _store.Stations.AsEnumerable();
+        var source = _store.Stations
+            .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(s => s.Id);
 
         var list = source.Select(s =>
         {
@@ -504,10 +506,10 @@ public class StationsController : ControllerBase
                 ["light_pct"] = d.LightPct,
                 ["aqi"] = d.Aqi ?? (d.DeviceCode.Contains("ESP32") ? 68 : 38),
                 ["gas_ppm"] = d.GasPpm ?? (d.DeviceCode.Contains("ESP32") ? 62 : 42),
-                ["soil_hum"] = d.SoilHum ?? (d.DeviceCode.Contains("ESP32") ? 55.0 : 68.0),
-                ["water_level"] = d.WaterLevel ?? (d.DeviceCode.Contains("ESP32") ? 45 : 85),
-                ["tds"] = d.Tds ?? (d.DeviceCode.Contains("ESP32") ? null : 45),
-                ["water_quality"] = d.WaterQuality ?? (d.DeviceCode.Contains("ESP32") ? null : "TINH KHIET"),
+                ["soil_hum"] = d.SoilHum ?? (d.DeviceCode.Contains("ESP") ? 55.0 : 68.0),
+                ["water_level"] = d.WaterLevel ?? (d.DeviceCode.Contains("ESP") ? 45 : 85),
+                ["tds"] = d.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase) ? null : d.Tds,
+                ["water_quality"] = d.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase) ? null : d.WaterQuality,
                 ["gps_sats"] = d.GpsSats ?? 0,
                 ["gps_alt"] = d.GpsAlt ?? 0,
                 ["gps_speed"] = d.GpsSpeed ?? 0,

@@ -309,11 +309,11 @@ public class Device
 
     [NotMapped]
     [JsonPropertyName("tds")]
-    public int? Tds { get; set; } = 45;
+    public int? Tds { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("water_quality")]
-    public string? WaterQuality { get; set; } = "TINH KHIET";
+    public string? WaterQuality { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("gps_sats")]
@@ -430,11 +430,11 @@ public class ReadingRecord
 
     [NotMapped]
     [JsonPropertyName("tds")]
-    public int? Tds { get; set; } = 45;
+    public int? Tds { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("water_quality")]
-    public string? WaterQuality { get; set; } = "TINH KHIET";
+    public string? WaterQuality { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("gps_sats")]

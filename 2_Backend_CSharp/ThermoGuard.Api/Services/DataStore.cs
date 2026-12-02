@@ -1083,10 +1083,10 @@ public class DataStore
         lock (_lock)
         {
             return Readings
-                .Where(r => r.DeviceId == deviceId && r.ProbeTemp != null)
+                .Where(r => r.DeviceId == deviceId && (r.ProbeTemp != null || r.AirTemp != null))
                 .Take(30)
                 .Reverse()
-                .Select(r => r.ProbeTemp)
+                .Select(r => r.ProbeTemp ?? r.AirTemp)
                 .ToList();
         }
     }
@@ -1771,12 +1771,30 @@ public class DataStore
         var dPoint = dewPoint ?? aTemp;
         var dewMargin = aTemp - dPoint;
 
+        bool isEsp32 = false;
+        lock (_lock)
+        {
+            var dev = Devices.FirstOrDefault(d => d.StationId == stationId || d.Id == stationId);
+            if (dev != null && dev.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase))
+            {
+                isEsp32 = true;
+            }
+        }
+
         List<AutomationRule> toTrigger = new();
         lock (StationAutomations)
         {
             if (!StationAutomations.TryGetValue(stationId, out var list) || list == null || list.Count == 0)
             {
                 list = CreateDefaultAutomations(stationId);
+                if (isEsp32)
+                {
+                    // ESP32 chi dung DHT11 + LED, tat cac kich ban phun suong / den quang hop mac dinh
+                    foreach (var r in list)
+                    {
+                        if (r.TargetId == "misting" || r.TargetId == "light") r.IsEnabled = false;
+                    }
+                }
                 StationAutomations[stationId] = list;
             }
 
@@ -1813,10 +1831,10 @@ public class DataStore
                         triggered = aHum <= rule.ThresholdValue;
                         break;
                     case "LIGHT_LT":
-                        triggered = (lightPct ?? 100) <= rule.ThresholdValue;
+                        triggered = !isEsp32 && lightPct.HasValue && lightPct.Value <= rule.ThresholdValue;
                         break;
                     case "LIGHT_GT":
-                        triggered = (lightPct ?? 0) >= rule.ThresholdValue;
+                        triggered = !isEsp32 && lightPct.HasValue && lightPct.Value >= rule.ThresholdValue;
                         break;
                     case "DEW_MARGIN_LT":
                         triggered = dewMargin <= rule.ThresholdValue;

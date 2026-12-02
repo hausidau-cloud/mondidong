@@ -529,10 +529,26 @@ class _VoiceControlSheetState extends State<VoiceControlSheet> with SingleTicker
         final isGpsQuery = cmd.contains('vị trí') || cmd.contains('vi tri') || cmd.contains('tọa độ') || cmd.contains('ở đâu') || cmd.contains('gps');
 
         if (isWaterQuery) {
-          final tds = firstSt.tds ?? 45;
-          final wq = firstSt.waterQuality ?? (tds < 70 ? 'Tinh khiết' : (tds <= 300 ? 'Nước sạch' : 'Nước ô nhiễm'));
           HapticFeedback.mediumImpact();
           if (!mounted) return;
+          if (firstSt.isEsp32) {
+            setState(() {
+              _isSuccess = true;
+              _executionResult = 'ℹ️ THÔNG TIN CẢM BIẾN (${firstSt.name}):';
+              _statusMessage = 'Trạm ${firstSt.name} (ESP32) chỉ gắn cảm biến không khí DHT11, không có cảm biến đo chất lượng nước TDS. Hãy hỏi về Trạm 1 (Pico) nhé!';
+            });
+            return;
+          }
+          if (firstSt.tds == null) {
+            setState(() {
+              _isSuccess = true;
+              _executionResult = '💧 CHẤT LƯỢNG NƯỚC (${firstSt.name}):';
+              _statusMessage = 'Trạm ${firstSt.name} chưa có dữ liệu cảm biến TDS mới (trạm đang ngoại tuyến hoặc chưa gửi số đo).';
+            });
+            return;
+          }
+          final tds = firstSt.tds!;
+          final wq = firstSt.waterQuality ?? (tds < 70 ? 'Tinh khiết' : (tds <= 300 ? 'Nước sạch' : 'Nước ô nhiễm'));
           setState(() {
             _isSuccess = true;
             _executionResult = '💧 CHẤT LƯỢNG NƯỚC (${firstSt.name}):';
