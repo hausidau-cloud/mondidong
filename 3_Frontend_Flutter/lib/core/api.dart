@@ -411,6 +411,16 @@ class Session extends ChangeNotifier {
     return Station.fromJson((j['station'] ?? j['device']) as Map<String, dynamic>);
   }
 
+  Future<List<Map<String, dynamic>>> gpsHistory(int stationId) async {
+    try {
+      final j = await get('stations/$stationId/gps-history');
+      final raw = (j['points'] as List?) ?? [];
+      return raw.whereType<Map<String, dynamic>>().toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
   Future<Series> series(int id, String range) async {
     final j = await get('readings.php?device_id=$id&range=$range');
     final bucket = j['bucket'] is num ? (j['bucket'] as num).toInt() : 5;
@@ -604,6 +614,15 @@ class Session extends ChangeNotifier {
   /// Xoa tram giam sat khoi he thong (Admin only)
   Future<void> deleteStation(int stationId) async {
     await delete('stations/$stationId');
+  }
+
+  /// Kich hoat cap nhat Firmware tu xa qua Wi-Fi (OTA Update)
+  Future<String> triggerOta(int stationId, {String? deviceCode}) async {
+    final j = await post('ota/trigger', {
+      'station_id': stationId,
+      if (deviceCode != null && deviceCode.isNotEmpty) 'device_code': deviceCode,
+    });
+    return (j['message'] ?? 'Đã gửi lệnh cập nhật OTA thành công!').toString();
   }
 
   /// Lay danh sach toan bo thiet bi phan cung IoT (Admin only)

@@ -43,6 +43,24 @@ public class AppUser
     public List<int> StationIds { get; set; } = new();
 }
 
+public class GpsPointRecord
+{
+    [JsonPropertyName("lat")]
+    public double Lat { get; set; }
+
+    [JsonPropertyName("lon")]
+    public double Lon { get; set; }
+
+    [JsonPropertyName("src")]
+    public string Src { get; set; } = "GPS";
+
+    [JsonPropertyName("recorded_at")]
+    public string RecordedAt { get; set; } = "";
+
+    [System.Text.Json.Serialization.JsonIgnore]
+    public DateTime TimestampUtc { get; set; } = DateTime.UtcNow;
+}
+
 public class StationAssignment
 {
     [JsonPropertyName("id")]
@@ -344,6 +362,10 @@ public class Device
 
     [JsonPropertyName("probe_temp_max")]
     public double ProbeTempMax { get; set; } = 60.0;
+
+    [NotMapped]
+    [JsonPropertyName("tds_max")]
+    public double TdsMax { get; set; } = 300.0;
 
     [JsonPropertyName("dew_margin")]
     public double DewMargin { get; set; } = 3.0;

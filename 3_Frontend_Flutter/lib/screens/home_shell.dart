@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api.dart';
+import '../core/notification_service.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
 import 'alerts_screen.dart';
@@ -35,6 +36,7 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    NotificationService.I.init();
     _loadReadState();
     _poll();
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _poll());
@@ -90,6 +92,12 @@ class _HomeShellState extends State<HomeShell> {
           final r = fresh.first;
           final danger = r.level == 'DANGER';
           HapticFeedback.heavyImpact();
+          NotificationService.I.showAlert(
+            id: r.id,
+            title: '${danger ? "🚨 KHẨN CẤP" : "⚠️ CẢNH BÁO"}: ${r.deviceName}',
+            body: r.message,
+            isDanger: danger,
+          );
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             duration: const Duration(seconds: 6),
             backgroundColor: danger ? const Color(0xFF3A1320) : AppColors.surface3,

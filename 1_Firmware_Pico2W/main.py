@@ -14,6 +14,9 @@ import gc
 import json
 import hashlib
 import binascii
+import os
+import socket
+import struct
 
 try:
     import requests
@@ -866,6 +869,11 @@ def send_to_backend():
             else:
                 local_control()
 
+        # Kiem tra lenh cap nhat OTA tu HTTP response
+        ota_url = resp.get("ota_url")
+        if ota_url:
+            perform_ota_update(ota_url)
+
         return True
 
     except Exception as e:
@@ -876,6 +884,168 @@ def send_to_backend():
             try: r.close()
             except Exception: pass
         gc.collect()
+
+# ==============================================================
+# 8.5 DIEU KHIEN REAL-TIME MQTT (< 0.2s) & CAP NHAT OTA WI-FI
+# ==============================================================
+def perform_ota_update(ota_url):
+    print(">> [OTA] Bat dau tai Firmware moi tu:", ota_url)
+    oled_msg("OTA UPDATE", "Dang tai code...", "Vui long cho...")
+    r = None
+    try:
+        r = requests.get(ota_url, timeout=15)
+        if r.status_code == 200:
+            code = r.text
+            if len(code) > 1500 and "def main():" in code:
+                with open("main_new.py", "w") as f:
+                    f.write(code)
+                try:
+                    os.remove("main.py")
+                except Exception:
+                    pass
+                os.rename("main_new.py", "main.py")
+                print(">> [OTA] Cap nhat thanh cong! Khoi dong lai...")
+                oled_msg("OTA THANH CONG!", "Khoi dong lai", "Pico 2 W...")
+                time.sleep(1.5)
+                machine.reset()
+            else:
+                print(">> [OTA] File tai ve khong hop le, huy bo.")
+        else:
+            print(">> [OTA] Loi HTTP:", r.status_code)
+    except Exception as e:
+        print(">> [OTA] Loi cap nhat:", e)
+    finally:
+        if r is not None:
+            try: r.close()
+            except Exception: pass
+
+class SimpleMqttCmd:
+    def __init__(self, broker="broker.emqx.io", port=1883):
+        self.broker = broker
+        self.port = port
+        self.sock = None
+        self.connected = False
+        self.last_ping = 0
+        self.last_retry = 0
+        san_code = config.DEVICE_CODE.strip().replace(" ", "_").upper()
+        self.topic = "thermoguard/devices/{}/cmd".format(san_code)
+        self.client_id = "TG_{}_{}".format(san_code, time.ticks_ms() % 10000)
+
+    def _enc_len(self, n):
+        out = bytearray()
+        while True:
+            b = n & 0x7F
+            n >>= 7
+            if n > 0: b |= 0x80
+            out.append(b)
+            if n == 0: break
+        return bytes(out)
+
+    def _str(self, s):
+        b = s.encode()
+        return struct.pack("!H", len(b)) + b
+
+    def connect(self):
+        if not wlan.isconnected():
+            return False
+        self.close()
+        try:
+            addr = socket.getaddrinfo(self.broker, self.port)[0][-1]
+            s = socket.socket()
+            s.settimeout(3.0)
+            s.connect(addr)
+            # CONNECT packet
+            vh = b"\x00\x04MQTT\x04\x02\x00\x3c"
+            pl = self._str(self.client_id)
+            pkt = b"\x10" + self._enc_len(len(vh) + len(pl)) + vh + pl
+            s.sendall(pkt)
+            resp = s.recv(4)
+            if len(resp) >= 4 and resp[0] == 0x20 and resp[3] == 0x00:
+                # SUBSCRIBE packet
+                sub_vh = struct.pack("!H", 1)
+                sub_pl = self._str(self.topic) + b"\x00"
+                s.sendall(b"\x82" + self._enc_len(len(sub_vh) + len(sub_pl)) + sub_vh + sub_pl)
+                s.recv(5)
+                s.setblocking(False)
+                self.sock = s
+                self.connected = True
+                self.last_ping = time.ticks_ms()
+                print(">> [MQTT] Ket noi Real-time OK! Topic:", self.topic)
+                return True
+            s.close()
+        except Exception as e:
+            print(">> [MQTT] Tam chua noi duoc broker:", e)
+            self.close()
+        return False
+
+    def close(self):
+        self.connected = False
+        if self.sock:
+            try: self.sock.close()
+            except Exception: pass
+            self.sock = None
+
+    def poll(self):
+        if not wlan.isconnected():
+            self.close()
+            return
+        now = time.ticks_ms()
+        if not self.connected:
+            if time.ticks_diff(now, self.last_retry) > 25000:
+                self.last_retry = now
+                self.connect()
+            return
+        try:
+            if time.ticks_diff(now, self.last_ping) > 25000:
+                self.sock.sendall(b"\xc0\x00")
+                self.last_ping = now
+            data = self.sock.recv(512)
+            if data is None:
+                return
+            if len(data) == 0:
+                self.close()
+                return
+            # Parse PUBLISH (0x30..0x3f)
+            if (data[0] & 0xF0) == 0x30:
+                idx = 1
+                while idx < len(data) and (data[idx] & 0x80):
+                    idx += 1
+                idx += 1
+                if idx + 2 <= len(data):
+                    tlen = struct.unpack("!H", data[idx:idx+2])[0]
+                    pstart = idx + 2 + tlen
+                    if (data[0] & 0x06) > 0: pstart += 2
+                    payload_txt = data[pstart:].decode("utf-8", "ignore")
+                    self._handle_cmd(payload_txt)
+        except OSError:
+            pass
+        except Exception:
+            self.close()
+
+    def _handle_cmd(self, txt):
+        try:
+            cmd = json.loads(txt)
+            m = cmd.get("mode")
+            r = cmd.get("relay")
+            if m in ("ON", "OFF", "AUTO"):
+                state["mode"] = m
+                if m == "ON":
+                    set_relay(True, "MQTT ON")
+                elif m == "OFF":
+                    set_relay(False)
+                elif r is not None:
+                    set_relay(r == 1, "MQTT AUTO")
+                print("⚡ [MQTT-RT] Nhan lenh tuc thi:", m, "Relay=", "ON" if state["relay"] else "OFF")
+                draw_oled()
+            if "oled_msg" in cmd and cmd["oled_msg"] is not None:
+                state["msg"] = str(cmd["oled_msg"])
+                draw_oled()
+            if cmd.get("ota_url"):
+                perform_ota_update(cmd["ota_url"])
+        except Exception as e:
+            print(">> [MQTT] Loi parse lenh:", e)
+
+mqtt_cmd = SimpleMqttCmd()
 
 # ==============================================================
 # 9. GIAO DIEN OLED 128x64 TOAN DIEN (CO TRANG THAI GPS VE TINH)
@@ -983,8 +1153,9 @@ def main():
     while True:
         now = time.ticks_ms()
 
-        # 0. Doc du lieu GPS tu UART0 khong chan (non-blocking)
+        # 0. Doc du lieu GPS tu UART0 khong chan (non-blocking) & Kiem tra lenh MQTT Real-time
         poll_gps()
+        mqtt_cmd.poll()
 
         # 1. Tu dong thu lai ket noi Wi-Fi neu mat mang
         if not wlan.isconnected() and time.ticks_diff(now, last_wifi_retry) > 10000:

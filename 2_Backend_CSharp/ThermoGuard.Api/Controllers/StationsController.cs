@@ -26,6 +26,7 @@ public class StationUpdateRequest
     public double? probe_temp_max { get; set; }
     public double? dew_margin { get; set; }
     public double? hysteresis { get; set; }
+    public double? tds_max { get; set; }
 }
 
 public class StationJoinRequest
@@ -148,6 +149,18 @@ public class StationsController : ControllerBase
     public IActionResult GetById(int id)
     {
         return Get(id);
+    }
+
+    /// <summary>
+    /// GET /api/stations/{id}/gps-history: Lấy nhật ký lộ trình di chuyển GPS của trạm
+    /// </summary>
+    [HttpGet("{id}/gps-history")]
+    public IActionResult GetGpsHistory(int id)
+    {
+        var dev = _store.Devices.FirstOrDefault(d => d.StationId == id || d.Id == id);
+        if (dev == null) return Ok(new { ok = true, station_id = id, points = Array.Empty<object>() });
+        var pts = _store.GetGpsHistory(dev.Id);
+        return Ok(new { ok = true, station_id = id, device_id = dev.Id, total = pts.Count, points = pts });
     }
 
     /// <summary>
@@ -400,6 +413,7 @@ public class StationsController : ControllerBase
             if (req.probe_temp_max.HasValue) { linkedDev.ProbeTempMax = req.probe_temp_max.Value; if (dbDev != null) dbDev.ProbeTempMax = req.probe_temp_max.Value; }
             if (req.dew_margin.HasValue) { linkedDev.DewMargin = req.dew_margin.Value; if (dbDev != null) dbDev.DewMargin = req.dew_margin.Value; }
             if (req.hysteresis.HasValue) { linkedDev.Hysteresis = req.hysteresis.Value; if (dbDev != null) dbDev.Hysteresis = req.hysteresis.Value; }
+            if (req.tds_max.HasValue) { linkedDev.TdsMax = req.tds_max.Value; }
             _db.SaveChanges();
         }
 
@@ -517,6 +531,7 @@ public class StationsController : ControllerBase
                 ["air_hum_max"] = d.AirHumMax,
                 ["probe_temp_min"] = d.ProbeTempMin,
                 ["probe_temp_max"] = d.ProbeTempMax,
+                ["tds_max"] = d.TdsMax,
                 ["dew_margin"] = d.DewMargin,
                 ["hysteresis"] = d.Hysteresis,
                 ["offset_air"] = d.OffsetAir,

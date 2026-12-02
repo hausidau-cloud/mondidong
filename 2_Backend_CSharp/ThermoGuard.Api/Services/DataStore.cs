@@ -569,6 +569,14 @@ public class DataStore
                     {
                         locFromPayload = $"GPS Vệ tinh ({latFromPayload.Value:F6}, {lonFromPayload.Value:F6})";
                     }
+
+                    if (latFromPayload.HasValue && lonFromPayload.HasValue && latFromPayload.Value != 0 && lonFromPayload.Value != 0)
+                    {
+                        var srcStr = root.TryGetProperty("gps_src", out var srcEl) && srcEl.ValueKind == JsonValueKind.String
+                            ? (srcEl.GetString() ?? "GPS")
+                            : "GPS";
+                        RecordGpsPoint(dev.Id, latFromPayload.Value, lonFromPayload.Value, srcStr);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -677,8 +685,9 @@ public class DataStore
                 bool reqHot = (probeT != null && probeT > dev.ProbeTempMax) || (airT != null && airT > dev.AirTempMax);
                 bool reqHum = (airH != null && airH > dev.AirHumMax);
                 bool reqDark = (lightRaw != null && lightRaw >= 30000);
+                bool reqTds = (!dev.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase) && dev.Tds.HasValue && dev.Tds.Value > dev.TdsMax);
 
-                if (reqHot || reqHum || reqDark)
+                if (reqHot || reqHum || reqDark || reqTds)
                 {
                     finalRelay = 1;
                 }
@@ -688,8 +697,9 @@ public class DataStore
                                    (airT == null || airT < dev.AirTempMax - dev.Hysteresis);
                     bool safeHum = (airH == null || airH < dev.AirHumMax - 5.0);
                     bool safeDark = (lightRaw == null || lightRaw <= 20000);
+                    bool safeTds = (dev.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase) || !dev.Tds.HasValue || dev.Tds.Value <= dev.TdsMax - 20);
 
-                    if (safeHot && safeHum && safeDark)
+                    if (safeHot && safeHum && safeDark && safeTds)
                     {
                         finalRelay = 0;
                     }
@@ -770,6 +780,9 @@ public class DataStore
             }
             catch { }
 
+            string? pendingOtaUrl = null;
+            Controllers.OtaController.PendingOtaUrls.TryRemove(dev.DeviceCode, out pendingOtaUrl);
+
             var resp = new
             {
                 ok = true,
@@ -780,6 +793,7 @@ public class DataStore
                 reason = dev.Reason,
                 dew_point = dev.DewPoint,
                 interval = dev.SendInterval,
+                ota_url = pendingOtaUrl,
                 server_time = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
                 oled = new
                 {
@@ -815,7 +829,11 @@ public class DataStore
         if (airT != null && airT > dev.AirTempMax)
             return ("DANGER", "AIR_TEMP_HIGH", $"Nhiệt độ không khí quá cao: {airT:F1}°C (> {dev.AirTempMax:F1}°C)");
 
-        // 4. Nhiệt độ que dưới ngưỡng
+        // 4. Chất lượng nước TDS vượt ngưỡng (chỉ áp dụng cho trạm có cảm biến TDS)
+        if (!dev.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase) && dev.Tds.HasValue && dev.Tds.Value > dev.TdsMax)
+            return ("DANGER", "TDS_HIGH", $"Chất lượng nước vượt ngưỡng an toàn: {dev.Tds.Value} ppm (> {dev.TdsMax:F0} ppm)");
+
+        // 5. Nhiệt độ que dưới ngưỡng
         if (probeT != null && probeT < dev.ProbeTempMin)
             return ("WARNING", "PROBE_LOW", $"Nhiệt độ nước quá thấp: {probeT:F1}°C (< {dev.ProbeTempMin:F1}°C)");
 
@@ -881,6 +899,16 @@ public class DataStore
                         if (!candidateUsers.Any(c => c.Id == memUser.Id)) candidateUsers.Add(memUser);
                     }
 
+                    string? mapsUrl = null;
+                    if (!string.IsNullOrWhiteSpace(dev?.Location))
+                    {
+                        var m = System.Text.RegularExpressions.Regex.Match(dev.Location, @"([-+]?\d+\.?\d*)\s*,\s*([-+]?\d+\.?\d*)");
+                        if (m.Success)
+                        {
+                            mapsUrl = $"https://www.google.com/maps?q={m.Groups[1].Value},{m.Groups[2].Value}";
+                        }
+                    }
+
                     // GỬI EMAIL THÔNG BÁO CHO TẤT CẢ CÁC TRẠM TỚI TOÀN BỘ TÀI KHOẢN ĐÃ ĐĂNG KÝ EMAIL
                     foreach (var u in candidateUsers)
                     {
@@ -894,7 +922,11 @@ public class DataStore
                             alert.Message,
                             dev?.AirTemp ?? dev?.ProbeTemp,
                             dev?.AirHum,
-                            alert.CreatedAt
+                            alert.CreatedAt,
+                            dev?.Tds,
+                            dev?.ProbeTemp,
+                            dev?.Location,
+                            mapsUrl
                         );
                     }
                 }
@@ -1091,6 +1123,45 @@ public class DataStore
         lock (_lock)
         {
             dev.OpenAlerts = Alerts.Count(a => a.DeviceId == dev.Id && !a.IsResolved);
+        }
+    }
+
+    public Dictionary<int, List<GpsPointRecord>> GpsHistory { get; } = new();
+
+    public void RecordGpsPoint(int deviceId, double lat, double lon, string src = "GPS")
+    {
+        if (lat == 0 || lon == 0) return;
+        lock (_lock)
+        {
+            if (!GpsHistory.TryGetValue(deviceId, out var list))
+            {
+                list = new List<GpsPointRecord>();
+                GpsHistory[deviceId] = list;
+            }
+            var nowUtc = DateTime.UtcNow;
+            var last = list.LastOrDefault();
+            bool moved = last == null || Math.Abs(last.Lat - lat) > 0.00003 || Math.Abs(last.Lon - lon) > 0.00003;
+            bool timeout = last == null || (nowUtc - last.TimestampUtc).TotalSeconds >= 60;
+            if (moved || timeout)
+            {
+                list.Add(new GpsPointRecord
+                {
+                    Lat = lat,
+                    Lon = lon,
+                    Src = src,
+                    RecordedAt = TimeHelper.VnNowStr,
+                    TimestampUtc = nowUtc
+                });
+                if (list.Count > 200) list.RemoveAt(0);
+            }
+        }
+    }
+
+    public List<GpsPointRecord> GetGpsHistory(int deviceId)
+    {
+        lock (_lock)
+        {
+            return GpsHistory.TryGetValue(deviceId, out var list) ? list.ToList() : new List<GpsPointRecord>();
         }
     }
 

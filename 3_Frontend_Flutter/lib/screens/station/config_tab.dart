@@ -23,7 +23,7 @@ class _ConfigTabState extends State<ConfigTab> with AutomaticKeepAliveClientMixi
   late final Map<String, TextEditingController> _c;
   bool _busy = false, _dirty = false;
 
-  static const _keys = ['probe_temp_min', 'probe_temp_max', 'air_temp_max', 'air_hum_max', 'dew_margin', 'hysteresis', 'offline_after', 'offset_air', 'offset_probe'];
+  static const _keys = ['probe_temp_min', 'probe_temp_max', 'tds_max', 'air_temp_max', 'air_hum_max', 'dew_margin', 'hysteresis', 'offline_after', 'offset_air', 'offset_probe'];
 
   @override
   bool get wantKeepAlive => true;
@@ -45,6 +45,7 @@ class _ConfigTabState extends State<ConfigTab> with AutomaticKeepAliveClientMixi
     String n(double v) => v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2).replaceFirst(RegExp(r'0$'), '');
     _c['probe_temp_min']!.text = n(s.probeMin);
     _c['probe_temp_max']!.text = n(s.probeMax);
+    _c['tds_max']!.text = n(s.tdsMax);
     _c['air_temp_max']!.text = n(s.airTempMax);
     _c['air_hum_max']!.text = n(s.airHumMax);
     _c['dew_margin']!.text = n(s.dewMargin);
@@ -144,6 +145,8 @@ class _ConfigTabState extends State<ConfigTab> with AutomaticKeepAliveClientMixi
                 field('probe_temp_min', '${p.probeLabel} tối thiểu', '°C', hint: s.profile == 'pharma' ? 'Vắc-xin: 2°C' : 'DS18B20'),
                 field('probe_temp_max', '${p.probeLabel} tối đa', '°C',
                     hint: s.profile == 'pharma' ? 'Vắc-xin: 8°C' : 'Vượt ngưỡng → bật ${p.relayVerb.toLowerCase()}'),
+                field('tds_max', 'Ngưỡng TDS nước tối đa', 'ppm',
+                    integer: true, hint: 'Mặc định 300 ppm · Vượt ngưỡng → báo ô nhiễm & bật bơm lọc'),
                 field('air_temp_max', 'Nhiệt độ không khí tối đa', '°C', hint: 'SHT30'),
                 field('air_hum_max', 'Độ ẩm tối đa', '%', hint: 'SHT30'),
                 field('dew_margin', 'Biên cảnh báo đọng sương (T − Td)', '°C', hint: s.profile == 'aquarium' ? 'Hồ cá: đặt 0 để tắt' : 'Nhỏ hơn → nguy cơ đọng nước'),
@@ -297,6 +300,36 @@ API_KEY     = "$apiKey"''';
     }
   }
 
+  Future<void> _triggerOta(Station s) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Cập nhật Firmware OTA (Wi-Fi)?'),
+        content: Text(
+          'Hệ thống sẽ gửi lệnh qua MQTT & Cloud để mạch "${s.name}" (${s.code}) tự động tải bản main.py mới nhất từ GitHub qua Wi-Fi và khởi động lại (không cần cắm cáp).',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+          FilledButton.icon(
+            onPressed: () => Navigator.pop(ctx, true),
+            icon: const Icon(Icons.system_update_alt_rounded, size: 18),
+            label: const Text('Cập nhật ngay'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    setState(() => _busy = true);
+    try {
+      final msg = await Session.I.triggerOta(s.id, deviceCode: s.code);
+      if (mounted) toast(context, msg);
+    } catch (e) {
+      if (mounted) toast(context, e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   Future<void> _deleteStation(Station s) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -386,6 +419,12 @@ API_KEY     = "$apiKey"''';
               label: const Text('Phân công nhân sự'),
             ),
             OutlinedButton.icon(onPressed: _busy ? null : () => _revealKey(s), icon: const Icon(Icons.vpn_key_rounded, size: 18), label: const Text('Xem / sao chép config.py')),
+            OutlinedButton.icon(
+              onPressed: _busy ? null : () => _triggerOta(s),
+              icon: const Icon(Icons.system_update_alt_rounded, size: 18),
+              label: const Text('Cập nhật Firmware OTA'),
+              style: OutlinedButton.styleFrom(foregroundColor: const Color(0xFF06B6D4)),
+            ),
             OutlinedButton.icon(
               onPressed: _busy ? null : () => _rotateKey(s),
               icon: const Icon(Icons.autorenew_rounded, size: 18),

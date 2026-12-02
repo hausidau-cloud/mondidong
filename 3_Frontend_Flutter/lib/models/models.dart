@@ -142,7 +142,7 @@ class Station {
   final bool relayOn, online;
   final double? airTemp, airHum, dewPoint, probeTemp, picoTemp;
   final int lightPct, lightRaw;
-  final double airTempMax, airHumMax, probeMin, probeMax, dewMargin, hysteresis, offsetAir, offsetProbe;
+  final double airTempMax, airHumMax, probeMin, probeMax, tdsMax, dewMargin, hysteresis, offsetAir, offsetProbe;
   final int offlineAfter, openAlerts, sendInterval;
   final int? rssi;
   final DateTime? lastSeen;
@@ -196,6 +196,7 @@ class Station {
     required this.airHumMax,
     required this.probeMin,
     required this.probeMax,
+    this.tdsMax = 300,
     required this.dewMargin,
     required this.hysteresis,
     required this.offsetAir,
@@ -260,6 +261,7 @@ class Station {
         airHumMax: toDbl(j['air_hum_max']) ?? 75,
         probeMin: toDbl(j['probe_temp_min']) ?? 0,
         probeMax: toDbl(j['probe_temp_max']) ?? 60,
+        tdsMax: toDbl(j['tds_max']) ?? 300,
         dewMargin: toDbl(j['dew_margin']) ?? 0,
         hysteresis: toDbl(j['hysteresis']) ?? 1,
         offsetAir: toDbl(j['offset_air']) ?? 0,

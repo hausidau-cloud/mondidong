@@ -33,6 +33,8 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
   List<Station> _stations = [];
   bool _loading = true;
   bool _showHeatmap = true;
+  bool _showRoute = true;
+  List<Map<String, dynamic>> _routePoints = [];
   String? _error;
   StationGeo? _selected;
   Timer? _timer;
@@ -72,6 +74,9 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
           _selected = _parseGeo(list.first);
         }
       });
+      if (_selected != null) {
+        _loadRoute(_selected!.station.id);
+      }
     } catch (e) {
       if (mounted && !silent) {
         setState(() {
@@ -79,6 +84,13 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
           _loading = false;
         });
       }
+    }
+  }
+
+  Future<void> _loadRoute(int stationId) async {
+    final pts = await Session.I.gpsHistory(stationId);
+    if (mounted && _selected?.station.id == stationId) {
+      setState(() => _routePoints = pts);
     }
   }
 
@@ -221,7 +233,10 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                                 ),
                               ],
                             ),
-                            onSelected: (_) => setState(() => _selected = g),
+                            onSelected: (_) {
+                              setState(() => _selected = g);
+                              _loadRoute(g.station.id);
+                            },
                           );
                         },
                       ),
@@ -238,8 +253,10 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                           Positioned(
                             top: 12,
                             left: 16,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
+                            right: 16,
+                            child: Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
                               children: [
                                 Container(
                                   padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -304,6 +321,35 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                                     ),
                                   ),
                                 ),
+                                InkWell(
+                                  onTap: () => setState(() => _showRoute = !_showRoute),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                                    decoration: BoxDecoration(
+                                      color: _showRoute ? const Color(0xFF06B6D4).withValues(alpha: 0.18) : AppColors.surface.withValues(alpha: 0.9),
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: _showRoute ? const Color(0xFF06B6D4).withValues(alpha: 0.5) : AppColors.border,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(Icons.route_rounded, size: 16, color: _showRoute ? const Color(0xFF06B6D4) : AppColors.text3),
+                                        const SizedBox(width: 6),
+                                        Text(
+                                          'Lộ trình (${_routePoints.length})',
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            fontWeight: FontWeight.w600,
+                                            color: _showRoute ? const Color(0xFF06B6D4) : AppColors.text3,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -361,6 +407,20 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                   painter: _GisGridPainter(pulseValue: _pulseController.value),
                 ),
               ),
+
+              // Đường lộ trình di chuyển GPS (GPS Tracking Route)
+              if (_showRoute && _routePoints.length >= 2)
+                Positioned.fill(
+                  child: CustomPaint(
+                    painter: _GpsRoutePainter(
+                      points: _routePoints,
+                      minLat: boundMinLat,
+                      maxLat: boundMaxLat,
+                      minLon: boundMinLon,
+                      maxLon: boundMaxLon,
+                    ),
+                  ),
+                ),
 
               // Lớp phủ Bản đồ Nhiệt vi khí hậu (Dynamic Heatmap Layer)
               if (_showHeatmap)
@@ -706,4 +766,52 @@ class _GisGridPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _GisGridPainter oldDelegate) => oldDelegate.pulseValue != pulseValue;
+}
+
+class _GpsRoutePainter extends CustomPainter {
+  final List<Map<String, dynamic>> points;
+  final double minLat, maxLat, minLon, maxLon;
+
+  _GpsRoutePainter({
+    required this.points,
+    required this.minLat,
+    required this.maxLat,
+    required this.minLon,
+    required this.maxLon,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (points.length < 2) return;
+    final path = Path();
+    final dotPaint = Paint()..color = const Color(0xFF06B6D4);
+    final linePaint = Paint()
+      ..color = const Color(0xFF06B6D4).withValues(alpha: 0.75)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    bool first = true;
+    for (final p in points) {
+      final lat = toDbl(p['lat']);
+      final lon = toDbl(p['lon']);
+      if (lat == null || lon == null) continue;
+      final normX = (lon - minLon) / (maxLon - minLon);
+      final normY = 1.0 - ((lat - minLat) / (maxLat - minLat));
+      final px = (normX * (size.width - 120)) + 60;
+      final py = (normY * (size.height - 140)) + 70;
+      if (first) {
+        path.moveTo(px, py);
+        first = false;
+      } else {
+        path.lineTo(px, py);
+      }
+      canvas.drawCircle(Offset(px, py), 3.2, dotPaint);
+    }
+    canvas.drawPath(path, linePaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _GpsRoutePainter oldDelegate) => true;
 }

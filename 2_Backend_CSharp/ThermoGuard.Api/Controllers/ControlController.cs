@@ -12,10 +12,12 @@ namespace ThermoGuard.Api.Controllers;
 public class ControlController : ControllerBase
 {
     private readonly DataStore _store;
+    private readonly MqttService _mqtt;
 
-    public ControlController(DataStore store)
+    public ControlController(DataStore store, MqttService mqtt)
     {
         _store = store;
+        _mqtt = mqtt;
     }
 
     private AppUser? GetCurrentUser()
@@ -95,6 +97,7 @@ public class ControlController : ControllerBase
             });
 
             _store.UpdateDevice(dev);
+            _ = _mqtt.PublishCommandAsync(dev.DeviceCode, dev.RelayMode, dev.RelayState);
 
             return Ok(new
             {
@@ -108,6 +111,7 @@ public class ControlController : ControllerBase
             var msg = body?["msg"]?.ToString() ?? "";
             dev.OledMsg = msg.Length > 21 ? msg[..21] : msg;
             _store.UpdateDevice(dev);
+            _ = _mqtt.PublishCommandAsync(dev.DeviceCode, dev.RelayMode, dev.RelayState);
 
             return Ok(new
             {
@@ -131,6 +135,9 @@ public class ControlController : ControllerBase
             var probeTempMax = ReadDouble(body?["probe_temp_max"]);
             if (probeTempMax.HasValue) dev.ProbeTempMax = probeTempMax.Value;
 
+            var tdsMax = ReadDouble(body?["tds_max"]);
+            if (tdsMax.HasValue && tdsMax.Value > 0) dev.TdsMax = tdsMax.Value;
+
             var dewMargin = ReadDouble(body?["dew_margin"]);
             if (dewMargin.HasValue) dev.DewMargin = dewMargin.Value;
 
@@ -147,6 +154,7 @@ public class ControlController : ControllerBase
             if (offlineAfter.HasValue && offlineAfter.Value > 0) dev.OfflineAfter = offlineAfter.Value;
 
             _store.UpdateDevice(dev);
+            _ = _mqtt.PublishCommandAsync(dev.DeviceCode, dev.RelayMode, dev.RelayState);
 
             return Ok(new { ok = true, message = "Cập nhật cấu hình ngưỡng thành công" });
         }

@@ -90,7 +90,11 @@ public class EmailService
         string alertMessage,
         double? temp,
         double? hum,
-        string time)
+        string time,
+        int? tds = null,
+        double? probeTemp = null,
+        string? location = null,
+        string? mapsUrl = null)
     {
         var smtpHost = _config["Email:SmtpHost"]?.Trim() ?? "smtp.gmail.com";
         var smtpPort = _config.GetValue<int>("Email:SmtpPort", 587);
@@ -149,12 +153,31 @@ public class EmailService
                     <td style=""padding: 8px 0; color: #94A3B8;"">💧 Độ ẩm không khí:</td>
                     <td style=""padding: 8px 0; color: #38BDF8; font-weight: bold;"">{hum.Value:F0}%</td>
                 </tr>" : "")}
+                {(probeTemp.HasValue ? $@"<tr>
+                    <td style=""padding: 8px 0; color: #94A3B8;"">🌊 Nhiệt độ nước:</td>
+                    <td style=""padding: 8px 0; color: #38BDF8; font-weight: bold;"">{probeTemp.Value:F1}°C</td>
+                </tr>" : "")}
+                {(tds.HasValue ? $@"<tr>
+                    <td style=""padding: 8px 0; color: #94A3B8;"">🧪 Độ sạch nước (TDS):</td>
+                    <td style=""padding: 8px 0; color: {(tds.Value > 300 ? "#EF4444" : "#06B6D4")}; font-weight: bold;"">{tds.Value} ppm</td>
+                </tr>" : "")}
+                {(!string.IsNullOrWhiteSpace(location) ? $@"<tr>
+                    <td style=""padding: 8px 0; color: #94A3B8;"">🗺️ Vị trí GPS:</td>
+                    <td style=""padding: 8px 0; color: #E2E8F0;"">{location}</td>
+                </tr>" : "")}
                 <tr>
                     <td style=""padding: 8px 0; color: #94A3B8;"">⏱️ Thời gian ghi nhận:</td>
                     <td style=""padding: 8px 0; color: #CBD5E1;"">{time}</td>
                 </tr>
             </table>
         </div>
+
+        {(!string.IsNullOrWhiteSpace(mapsUrl) ? $@"
+        <div style=""text-align: center; margin: 16px 0;"">
+            <a href=""{mapsUrl}"" style=""display: inline-block; background-color: #0284C7; color: #FFFFFF; text-decoration: none; padding: 11px 22px; border-radius: 8px; font-weight: bold; font-size: 13.5px;"">
+                📍 Xem vị trí trạm trên Google Maps
+            </a>
+        </div>" : "")}
 
         <div style=""background-color: rgba(56, 189, 248, 0.1); border-left: 4px solid #38BDF8; padding: 12px 16px; border-radius: 4px; margin-bottom: 20px;"">
             <p style=""margin: 0; font-size: 13px; color: #38BDF8; font-weight: bold;"">HÀNH ĐỘNG KHUYẾN NGHỊ:</p>
