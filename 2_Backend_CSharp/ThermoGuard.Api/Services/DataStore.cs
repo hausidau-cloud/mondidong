@@ -275,6 +275,30 @@ public class DataStore
                         Stations.Remove(ex);
                         try { db.Stations.Remove(ex); } catch { }
                     }
+
+                    // Tự động vá liên kết thiết bị nếu StationId trỏ vào trạm không tồn tại hoặc bị lệch
+                    var validIds = new HashSet<int> { tram1.Id, tram2.Id };
+                    foreach (var d in Devices)
+                    {
+                        if (!d.StationId.HasValue || !validIds.Contains(d.StationId.Value))
+                        {
+                            if (d.DeviceCode.Equals("ESP32-1", StringComparison.OrdinalIgnoreCase))
+                                d.StationId = tram2.Id;
+                            else if (d.DeviceCode.Contains("PICO", StringComparison.OrdinalIgnoreCase))
+                                d.StationId = tram1.Id;
+                        }
+                    }
+                    foreach (var dbDev in db.Devices.ToList())
+                    {
+                        if (!dbDev.StationId.HasValue || !validIds.Contains(dbDev.StationId.Value))
+                        {
+                            if (dbDev.DeviceCode.Equals("ESP32-1", StringComparison.OrdinalIgnoreCase))
+                                dbDev.StationId = tram2.Id;
+                            else if (dbDev.DeviceCode.Contains("PICO", StringComparison.OrdinalIgnoreCase))
+                                dbDev.StationId = tram1.Id;
+                        }
+                    }
+
                     db.SaveChanges();
                 }
             }
