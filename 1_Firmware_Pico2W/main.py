@@ -671,8 +671,8 @@ def read_tds():
         raw = sum(mid) // len(mid)
         voltage = raw * 3.3 / 65535.0
 
-        # Loc nhieu nen ADC khi dau do khong nhung nuoc
-        if voltage < 0.04:
+        # Loc nhieu nen ADC khi dau do khong nhung nuoc (< 0.012V ~ < 5 ppm)
+        if voltage < 0.012:
             tds_val = 0.0
         else:
             # Bu nhiet do nuoc theo que DS18B20 (hoac 25°C)
