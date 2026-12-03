@@ -279,15 +279,29 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                                       const SizedBox(width: 8),
                                       Text(
                                         _selected != null
-                                            ? '${_selected!.lat.toStringAsFixed(4)}°N, ${_selected!.lon.toStringAsFixed(4)}°E'
+                                            ? '${_selected!.lat.toStringAsFixed(6)}°N, ${_selected!.lon.toStringAsFixed(6)}°E'
                                             : 'TP. Hồ Chí Minh (WGS84)',
                                         style: const TextStyle(
                                           fontFamily: 'monospace',
-                                          fontSize: 12,
+                                          fontSize: 11.5,
                                           fontWeight: FontWeight.w600,
                                           color: AppColors.text2,
                                         ),
                                       ),
+                                      if (_selected != null && (_selected!.station.gpsSats ?? 0) > 0) ...[
+                                        const SizedBox(width: 6),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.ok.withValues(alpha: 0.16),
+                                            borderRadius: BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            '${_selected!.station.gpsSats} SAT',
+                                            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: AppColors.ok),
+                                          ),
+                                        ),
+                                      ],
                                     ],
                                   ),
                                 ),
@@ -371,7 +385,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
         final w = constraints.maxWidth;
         final h = constraints.maxHeight;
 
-        // Tìm min/max lat & lon để định tỉ lệ trên khung hình
+        // Tìm min/max lat & lon từ cả trạm và lộ trình GPS để định tỉ lệ chuẩn trên khung hình
         double minLat = 999, maxLat = -999, minLon = 999, maxLon = -999;
         for (var g in geos) {
           if (g.lat < minLat) minLat = g.lat;
@@ -379,23 +393,62 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
           if (g.lon < minLon) minLon = g.lon;
           if (g.lon > maxLon) maxLon = g.lon;
         }
+        if (_showRoute) {
+          for (var p in _routePoints) {
+            final plat = toDbl(p['lat']);
+            final plon = toDbl(p['lon']);
+            if (plat != null && plon != null) {
+              if (plat < minLat) minLat = plat;
+              if (plat > maxLat) maxLat = plat;
+              if (plon < minLon) minLon = plon;
+              if (plon > maxLon) maxLon = plon;
+            }
+          }
+        }
 
-        if (geos.isEmpty || minLat == maxLat) {
-          minLat -= 0.01;
-          maxLat += 0.01;
-          minLon -= 0.01;
-          maxLon += 0.01;
+        if (geos.isEmpty) {
+          minLat = 10.82;
+          maxLat = 10.85;
+          minLon = 106.62;
+          maxLon = 106.80;
+        }
+
+        if ((maxLat - minLat).abs() < 0.0005) {
+          minLat -= 0.002;
+          maxLat += 0.002;
+        }
+        if ((maxLon - minLon).abs() < 0.0005) {
+          minLon -= 0.002;
+          maxLon += 0.002;
         }
 
         final dLat = (maxLat - minLat).abs();
         final dLon = (maxLon - minLon).abs();
-        final padLat = dLat < 0.002 ? 0.005 : dLat * 0.35;
-        final padLon = dLon < 0.002 ? 0.005 : dLon * 0.35;
+        final padLat = dLat * 0.35;
+        final padLon = dLon * 0.35;
 
         final boundMinLat = minLat - padLat;
         final boundMaxLat = maxLat + padLat;
         final boundMinLon = minLon - padLon;
         final boundMaxLon = maxLon + padLon;
+
+        // Tính offset tránh đè ghim khi 2 trạm ở cùng 1 địa điểm
+        final Map<int, double> overlapOffset = {};
+        for (var i = 0; i < geos.length; i++) {
+          double offX = 0;
+          int sameCount = 0;
+          int myIdx = 0;
+          for (var j = 0; j < geos.length; j++) {
+            if ((geos[i].lat - geos[j].lat).abs() < 0.00005 && (geos[i].lon - geos[j].lon).abs() < 0.00005) {
+              if (j < i) myIdx++;
+              sameCount++;
+            }
+          }
+          if (sameCount > 1) {
+            offX = (myIdx - (sameCount - 1) / 2.0) * 58.0;
+          }
+          overlapOffset[geos[i].station.id] = offX;
+        }
 
         return Container(
           color: const Color(0xFF0F172A), // Dark Navy GIS Background
@@ -427,7 +480,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 ...geos.map((g) {
                   final normX = (g.lon - boundMinLon) / (boundMaxLon - boundMinLon);
                   final normY = 1.0 - ((g.lat - boundMinLat) / (boundMaxLat - boundMinLat));
-                  final posX = (normX * (w - 120)) + 60;
+                  final posX = (normX * (w - 120)) + 60 + (overlapOffset[g.station.id] ?? 0);
                   final posY = (normY * (h - 140)) + 70;
 
                   final temp = g.station.airTemp ?? 28.0;
@@ -467,7 +520,7 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                 // Lat càng lớn càng ở phía Bắc (trên màn hình Y nhỏ hơn)
                 final normY = 1.0 - ((g.lat - boundMinLat) / (boundMaxLat - boundMinLat));
 
-                final posX = (normX * (w - 120)) + 60;
+                final posX = (normX * (w - 120)) + 60 + (overlapOffset[g.station.id] ?? 0);
                 final posY = (normY * (h - 140)) + 70;
 
                 final isSel = _selected?.station.id == g.station.id;
@@ -479,7 +532,10 @@ class _MapScreenState extends State<MapScreen> with SingleTickerProviderStateMix
                   left: posX - 40,
                   top: posY - 50,
                   child: GestureDetector(
-                    onTap: () => setState(() => _selected = g),
+                    onTap: () {
+                      setState(() => _selected = g);
+                      _loadRoute(g.station.id);
+                    },
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
