@@ -648,19 +648,31 @@ def read_tds():
     if not tds_adc:
         return None
     try:
-        # Doc 30 mau trong ~60ms (3 chu ky 50Hz) de triet tieu nhieu dien luoi & xung Wi-Fi
+        # Xa tu S&H cua ADC RP2350 (tranh dinh dien ap tu kenh GP26/LDR)
+        for _ in range(3):
+            tds_adc.read_u16()
+            time.sleep_us(200)
+
+        # Doc 30 mau trong ~60ms (3 chu ky 50Hz)
         buf = []
         for _ in range(30):
             buf.append(tds_adc.read_u16())
             time.sleep_ms(2)
         buf.sort()
-        # Bo 10 mau thap nhat va 10 mau cao nhat, lay trung binh 10 mau giua
+
+        # Kiem tra do phang cua tin hieu (phat hien nhieu song sin 50Hz / cham tay / ho day)
+        spread = buf[25] - buf[5]
+        if spread > 12000 and _tds_ema is not None:
+            # Tin hieu dang bi nhieu xung manh (> 0.6V trong 60ms) -> Giu nguyen gia tri on dinh
+            return state.get("tds", int(round(_tds_ema)))
+
+        # Lay trung binh 10 mau giua (bo 10 mau thap nhat & 10 mau cao nhat)
         mid = buf[10:20]
         raw = sum(mid) // len(mid)
         voltage = raw * 3.3 / 65535.0
 
         # Loc nhieu nen ADC khi dau do khong nhung nuoc
-        if voltage < 0.03:
+        if voltage < 0.04:
             tds_val = 0.0
         else:
             # Bu nhiet do nuoc theo que DS18B20 (hoac 25°C)
@@ -673,23 +685,22 @@ def read_tds():
             if tds_val < 0:
                 tds_val = 0.0
 
-        # Cua so truot Trung vi 7 lan doc gan nhat -> loai bo 100% gai nhieu dot ngot
+        # Cua so truot Trung vi 7 lan doc gan nhat
         _tds_window.append(tds_val)
         if len(_tds_window) > 7:
             _tds_window.pop(0)
         sorted_win = sorted(_tds_window)
         med_val = sorted_win[len(sorted_win) // 2]
 
-        # Loc muot EMA theo thoi gian giup so do cuc ky on dinh
+        # Loc muot EMA theo thoi gian
         if _tds_ema is None:
             _tds_ema = med_val
         else:
-            _tds_ema = 0.15 * med_val + 0.85 * _tds_ema
+            _tds_ema = 0.2 * med_val + 0.8 * _tds_ema
 
         new_int = int(round(_tds_ema))
         prev_int = state.get("tds")
-        # Deadband +/- 5 ppm de so hien thi khong nhay lac nhac
-        if prev_int is None or prev_int == 0 or new_int == 0 or abs(new_int - prev_int) > 5:
+        if prev_int is None or prev_int == 0 or new_int == 0 or abs(new_int - prev_int) > 4:
             tds_int = new_int
         else:
             tds_int = prev_int
