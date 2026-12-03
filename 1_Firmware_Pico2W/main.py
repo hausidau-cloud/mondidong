@@ -641,20 +641,21 @@ def read_light():
     return raw, percent_dark
 
 _tds_ema = None
+_tds_window = []
 
 def read_tds():
-    global _tds_ema
+    global _tds_ema, _tds_window
     if not tds_adc:
         return None
     try:
-        # Doc 24 mau, loai bo gai nhieu xung bang loc Trung vi cat ngon (Trimmed Median)
+        # Doc 30 mau trong ~60ms (3 chu ky 50Hz) de triet tieu nhieu dien luoi & xung Wi-Fi
         buf = []
-        for _ in range(24):
+        for _ in range(30):
             buf.append(tds_adc.read_u16())
-            time.sleep_ms(1)
+            time.sleep_ms(2)
         buf.sort()
-        # Bo 6 mau thap nhat va 6 mau cao nhat, lay trung binh 12 mau giua
-        mid = buf[6:18]
+        # Bo 10 mau thap nhat va 10 mau cao nhat, lay trung binh 10 mau giua
+        mid = buf[10:20]
         raw = sum(mid) // len(mid)
         voltage = raw * 3.3 / 65535.0
 
@@ -672,16 +673,27 @@ def read_tds():
             if tds_val < 0:
                 tds_val = 0.0
 
+        # Cua so truot Trung vi 7 lan doc gan nhat -> loai bo 100% gai nhieu dot ngot
+        _tds_window.append(tds_val)
+        if len(_tds_window) > 7:
+            _tds_window.pop(0)
+        sorted_win = sorted(_tds_window)
+        med_val = sorted_win[len(sorted_win) // 2]
+
         # Loc muot EMA theo thoi gian giup so do cuc ky on dinh
         if _tds_ema is None:
-            _tds_ema = tds_val
-        elif abs(tds_val - _tds_ema) > 120:
-            # Neu thay doi dot ngot (moi nhung vao nuoc / rut ra), bam nhanh hon
-            _tds_ema = 0.65 * tds_val + 0.35 * _tds_ema
+            _tds_ema = med_val
         else:
-            _tds_ema = 0.2 * tds_val + 0.8 * _tds_ema
+            _tds_ema = 0.15 * med_val + 0.85 * _tds_ema
 
-        tds_int = int(round(_tds_ema))
+        new_int = int(round(_tds_ema))
+        prev_int = state.get("tds")
+        # Deadband +/- 5 ppm de so hien thi khong nhay lac nhac
+        if prev_int is None or prev_int == 0 or new_int == 0 or abs(new_int - prev_int) > 5:
+            tds_int = new_int
+        else:
+            tds_int = prev_int
+
         state["tds"] = tds_int
 
         if tds_int < 70:
