@@ -109,14 +109,25 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
       color: Color(0xFF60A5FA),
     ),
     _CondSpec(
-      code: 'LIGHT_LT',
-      label: 'Trời tối (≤)',
+      code: 'LIGHT_GT',
+      label: 'Trời tối (Độ tối ≥)',
       unit: '%',
-      defaultVal: 20.0,
+      defaultVal: 45.0,
       step: 5.0,
       defaultTarget: 'light',
       icon: Icons.nights_stay_rounded,
       color: Color(0xFFFACC15),
+      picoOnly: true,
+    ),
+    _CondSpec(
+      code: 'LIGHT_LT',
+      label: 'Trời sáng (Độ tối ≤)',
+      unit: '%',
+      defaultVal: 25.0,
+      step: 5.0,
+      defaultTarget: 'light',
+      icon: Icons.wb_sunny_rounded,
+      color: Color(0xFFFDE047),
       picoOnly: true,
     ),
   ];
@@ -219,7 +230,7 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
         return s.tds != null ? 'TDS hiện tại: ${s.tds} ppm' : null;
       case 'LIGHT_LT':
       case 'LIGHT_GT':
-        return 'Ánh sáng hiện tại: ${s.lightPct}%';
+        return 'Độ tối hiện tại: ${s.lightPct}% (Tối tăng · Sáng giảm)';
       default:
         return null;
     }
@@ -381,6 +392,7 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
                         ? 'eco'
                         : (_selTarget == 'siren' ? 'warning' : 'bolt')))));
 
+    final isTurnOffAction = _selCond == 'LIGHT_LT' && _selTarget == 'light';
     final rule = AutomationRule(
       id: _editingRuleId ?? '',
       stationId: s.id,
@@ -389,11 +401,13 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
       isEnabled: true,
       conditionType: _selCond,
       thresholdValue: val,
-      actionType: _selTarget == 'relay' ? 'RELAY_ON' : 'ACTUATOR_ON',
+      actionType: _selTarget == 'relay'
+          ? (isTurnOffAction ? 'RELAY_OFF' : 'RELAY_ON')
+          : (isTurnOffAction ? 'ACTUATOR_OFF' : 'ACTUATOR_ON'),
       targetId: _selTarget,
       targetName: targetLabel,
-      targetLevel: _selTarget == 'fan' ? 2 : 1,
-      durationSeconds: _selDuration,
+      targetLevel: _selTarget == 'fan' ? 2 : (_selTarget == 'light' ? (isTurnOffAction ? 0 : 100) : 1),
+      durationSeconds: isTurnOffAction ? 0 : _selDuration,
       notifyAlert: _selNotify,
       createdAt: '',
     );
@@ -675,16 +689,17 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
             ),
           ),
 
-          // Lưới công tắc 1 chạm cho các thiết bị trên trạm Pico
+          // Lưới 2x2 công tắc 1 chạm + Khối Đèn tự động tăng/giảm theo độ tối trên Pico
           if (!isEsp) ...[
             const SizedBox(height: 12),
             LayoutBuilder(
               builder: (ctx, c) {
                 final tileW = (c.maxWidth - 10) / 2;
+                final fourActs = actuators.where((a) => a.id != 'light').toList();
                 return Wrap(
                   spacing: 10,
                   runSpacing: 10,
-                  children: actuators.map((act) {
+                  children: fourActs.map((act) {
                     final color = _actuatorColor(act.id);
                     final isOn = act.state;
                     return InkWell(
@@ -743,7 +758,133 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
                 );
               },
             ),
+            const SizedBox(height: 10),
+            _buildAutoLampTile(s, actuators),
           ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _setLampMode(StationActuator lamp, String mode, {bool? state, int? level}) async {
+    HapticFeedback.selectionClick();
+    try {
+      await Session.I.updateActuator(
+        stationId: widget.station.id,
+        actuatorId: 'light',
+        state: state,
+        mode: mode,
+        level: level,
+      );
+      if (mounted) {
+        final msg = mode == 'AUTO'
+            ? 'Đèn đã chuyển sang Tự động: Trời tối tự tăng sáng · Trời sáng tự giảm/tắt'
+            : (state == true ? 'Đã bật Đèn 100%' : 'Đã tắt Đèn');
+        toast(context, msg);
+        await Future.wait([_loadActuators(), widget.onChanged()]);
+      }
+    } catch (e) {
+      if (mounted) toast(context, 'Lỗi điều khiển đèn: $e', error: true);
+    }
+  }
+
+  Widget _buildAutoLampTile(Station s, List<StationActuator> actuators) {
+    final lamp = actuators.firstWhere((a) => a.id == 'light', orElse: () => _displayActuators[3]);
+    final isAuto = lamp.mode == 'AUTO';
+    final darkPct = s.lightPct.clamp(0, 100);
+    // Ở chế độ Tự động: trời càng tối (darkPct tăng) độ sáng đèn càng tăng; trời sáng (< 25%) đèn giảm về 0%
+    final lampBrightness = isAuto
+        ? (darkPct < 25 ? 0 : darkPct)
+        : (lamp.state ? (lamp.level > 3 ? lamp.level : 100) : 0);
+    final isLit = lampBrightness > 0;
+    const lampColor = Color(0xFFFACC15);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isLit ? lampColor.withValues(alpha: 0.10) : AppColors.surface2,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isLit ? lampColor.withValues(alpha: 0.5) : AppColors.border,
+          width: isLit ? 1.3 : 1.0,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: isLit ? lampColor.withValues(alpha: 0.25) : AppColors.surface3,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(Icons.lightbulb_rounded, size: 22, color: isLit ? lampColor : AppColors.muted),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Đèn chiếu sáng (Tối tự tăng · Sáng tự giảm)',
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.text),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Độ tối MKE-S02: $darkPct%  ➔  Đèn sáng: $lampBrightness%',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        color: isLit ? lampColor : AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(99),
+            child: LinearProgressIndicator(
+              value: lampBrightness / 100.0,
+              minHeight: 7,
+              backgroundColor: AppColors.surface3,
+              valueColor: const AlwaysStoppedAnimation<Color>(lampColor),
+            ),
+          ),
+          const SizedBox(height: 9),
+          Wrap(
+            spacing: 7,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Tự động theo sáng/tối', style: TextStyle(fontSize: 11.5)),
+                selected: isAuto,
+                selectedColor: lampColor.withValues(alpha: 0.22),
+                side: BorderSide(color: isAuto ? lampColor : AppColors.border),
+                onSelected: _busy ? null : (_) => _setLampMode(lamp, 'AUTO', state: darkPct >= 25, level: darkPct < 25 ? 0 : darkPct),
+              ),
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Bật 100%', style: TextStyle(fontSize: 11.5)),
+                selected: !isAuto && lamp.state,
+                selectedColor: lampColor.withValues(alpha: 0.22),
+                side: BorderSide(color: (!isAuto && lamp.state) ? lampColor : AppColors.border),
+                onSelected: _busy ? null : (_) => _setLampMode(lamp, 'MANUAL', state: true, level: 100),
+              ),
+              ChoiceChip(
+                visualDensity: VisualDensity.compact,
+                label: const Text('Tắt 0%', style: TextStyle(fontSize: 11.5)),
+                selected: !isAuto && !lamp.state,
+                onSelected: _busy ? null : (_) => _setLampMode(lamp, 'MANUAL', state: false, level: 0),
+              ),
+            ],
+          ),
         ],
       ),
     );

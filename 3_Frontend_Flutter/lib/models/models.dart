@@ -1113,10 +1113,10 @@ class AutomationRule {
         return 'Độ ẩm ≥ $val%';
       case 'HUM_LT':
         return 'Độ ẩm ≤ $val%';
-      case 'LIGHT_LT':
-        return 'Ánh sáng ≤ $val% (Trời tối)';
       case 'LIGHT_GT':
-        return 'Ánh sáng ≥ $val% (Nắng gắt)';
+        return 'Trời tối (Độ tối ≥ $val%)';
+      case 'LIGHT_LT':
+        return 'Trời sáng (Độ tối ≤ $val%)';
       case 'DEW_MARGIN_LT':
         return 'Biên sương ≤ $val°C';
       case 'TDS_GT':

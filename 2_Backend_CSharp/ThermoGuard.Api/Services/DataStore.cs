@@ -1576,7 +1576,7 @@ public class DataStore
 
             if (state.HasValue) item.State = state.Value;
             if (!string.IsNullOrWhiteSpace(mode)) item.Mode = mode.ToUpperInvariant();
-            if (level.HasValue && level.Value >= 1 && level.Value <= 3) item.Level = level.Value;
+            if (level.HasValue && level.Value >= 0 && level.Value <= 100) item.Level = level.Value;
             item.UpdatedAt = TimeHelper.VnNowStr;
 
             // Đồng bộ sang Rơ-le phần cứng để mạch Pico / ESP32 đóng ngắt thực tế
@@ -1890,6 +1890,37 @@ public class DataStore
             }
         }
 
+        // Tự động điều tiết độ sáng Đèn trên Pico: Trời càng tối (% tăng) đèn càng sáng, trời sáng (% giảm) đèn tự giảm/tắt
+        if (!isEsp32 && lightPct.HasValue)
+        {
+            lock (StationActuators)
+            {
+                if (!StationActuators.TryGetValue(stationId, out var acts) || acts == null || acts.Count == 0)
+                {
+                    acts = CreateDefaultActuators(stationId);
+                    StationActuators[stationId] = acts;
+                }
+                var lamp = acts.FirstOrDefault(a => a.Id.Equals("light", StringComparison.OrdinalIgnoreCase));
+                if (lamp != null && lamp.Mode == "AUTO")
+                {
+                    int darkPct = Math.Clamp(lightPct.Value, 0, 100);
+                    if (darkPct < 25)
+                    {
+                        // Trời sáng rõ -> Giảm tắt đèn về 0%
+                        lamp.State = false;
+                        lamp.Level = 0;
+                    }
+                    else
+                    {
+                        // Trời tối dần (25% -> 100%) -> Độ sáng đèn tăng tương ứng theo độ tối
+                        lamp.State = true;
+                        lamp.Level = darkPct;
+                    }
+                    lamp.UpdatedAt = TimeHelper.VnNowStr;
+                }
+            }
+        }
+
         List<(AutomationRule rule, string detail)> toTrigger = new();
         List<AutomationRule> toRelease = new();
         lock (StationAutomations)
@@ -1945,13 +1976,15 @@ public class DataStore
                         triggered = !isEsp32 && tds.HasValue && tds.Value >= rule.ThresholdValue;
                         if (triggered) detail = $"Độ sạch nước TDS {tds!.Value} ppm vượt mức cài {rule.ThresholdValue:0.#} ppm";
                         break;
-                    case "LIGHT_LT":
-                        triggered = !isEsp32 && lightPct.HasValue && lightPct.Value <= rule.ThresholdValue;
-                        if (triggered) detail = $"Ánh sáng {lightPct!.Value}% tối hơn mức cài {rule.ThresholdValue:0.#}%";
-                        break;
                     case "LIGHT_GT":
+                        // MKE-S02: Trời càng tối chỉ số % càng tăng
                         triggered = !isEsp32 && lightPct.HasValue && lightPct.Value >= rule.ThresholdValue;
-                        if (triggered) detail = $"Ánh sáng {lightPct!.Value}% vượt mức cài {rule.ThresholdValue:0.#}%";
+                        if (triggered) detail = $"Trời tối (độ tối {lightPct!.Value}% ≥ mức cài {rule.ThresholdValue:0.#}%)";
+                        break;
+                    case "LIGHT_LT":
+                        // MKE-S02: Trời càng sáng chỉ số % càng giảm
+                        triggered = !isEsp32 && lightPct.HasValue && lightPct.Value <= rule.ThresholdValue;
+                        if (triggered) detail = $"Trời sáng (độ tối giảm còn {lightPct!.Value}% ≤ mức cài {rule.ThresholdValue:0.#}%)";
                         break;
                     case "DEW_MARGIN_LT":
                         triggered = airTemp.HasValue && dewPoint.HasValue && dewMargin <= rule.ThresholdValue;
