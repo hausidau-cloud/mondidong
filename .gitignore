@@ -44,6 +44,10 @@ __pycache__/
 3_Frontend_Flutter/.flutter-plugins
 3_Frontend_Flutter/.flutter-plugins-dependencies
 
+# Web Frontend build & dependencies (bản build production được đồng bộ vào 2_Backend_CSharp/ThermoGuard.Api/wwwroot)
+5_Frontend_Web/node_modules/
+5_Frontend_Web/dist/
+
 # Giữ lại file .env trong Flutter để app chạy được
 !3_Frontend_Flutter/.env
 

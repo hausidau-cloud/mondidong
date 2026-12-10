@@ -117,10 +117,14 @@ app.UseSwaggerUI(c =>
     c.RoutePrefix = "swagger";
 });
 
-// Redirect root "/" to "/swagger" so opening browser immediately shows Swagger (ẩn khỏi tài liệu Swagger)
-app.MapGet("/", () => Results.Redirect("/swagger")).ExcludeFromDescription();
+// Phục vụ ThermoGuard Web SPA từ wwwroot (đồng bộ trực tiếp với App Flutter & Cloud API)
+app.UseDefaultFiles();
+app.UseStaticFiles();
 
 app.MapControllers();
+
+// Fallback SPA cho các đường dẫn giao diện Web (không ảnh hưởng /api/* và /swagger)
+app.MapFallbackToFile("index.html");
 
 Console.WriteLine("==================================================================");
 Console.WriteLine(">> BACKEND C# (.NET 9) THERMOGUARD IOT KHOI DONG THANH CONG!");
