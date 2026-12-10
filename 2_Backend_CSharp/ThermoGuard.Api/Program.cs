@@ -55,6 +55,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
 builder.Services.AddSingleton<DataStore>();
 builder.Services.AddSingleton<SmsService>();
 builder.Services.AddSingleton<EmailService>();
+builder.Services.AddSingleton<PushService>();
 builder.Services.AddSingleton<MqttService>();
 builder.Services.AddHostedService<DeviceWatchdogWorker>();
 

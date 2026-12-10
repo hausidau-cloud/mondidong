@@ -22,6 +22,13 @@ class NotificationService {
 
       final androidImpl = _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>();
       await androidImpl?.requestNotificationsPermission();
+      // Tao san kenh "Canh bao" de Push FCM (khi tat App) rung & keu chuong o muc cao nhat
+      await androidImpl?.createNotificationChannel(const AndroidNotificationChannel(
+        'thermoguard_alerts_v1',
+        'Cảnh báo Trạm IoT',
+        description: 'Thông báo sự cố nhiệt độ, độ ẩm, TDS và mất kết nối từ ThermoGuard',
+        importance: Importance.max,
+      ));
       _ready = true;
     } catch (_) {}
   }

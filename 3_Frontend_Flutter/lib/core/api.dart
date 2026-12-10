@@ -10,6 +10,7 @@ import 'package:mailer/smtp_server.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/models.dart';
+import 'fcm_service.dart';
 //Chức năng: Đây là "bộ não giao tiếp" của app với thế giới bên ngoài. Nó chịu trách nhiệm gửi các yêu cầu HTTP (GET, POST) lên đám mây để:
 // Đăng nhập / Đăng xuất tài khoản.
 // Lấy số liệu cảm biến thật từ trạm gửi về (Nhiệt độ nước, Không khí, Độ ẩm, Quang trở).
@@ -332,6 +333,9 @@ class Session extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    try {
+      await FcmService.I.unregisterFromServer();
+    } catch (_) {}
     try {
       await post('auth.php?action=logout', {});
     } catch (_) {}

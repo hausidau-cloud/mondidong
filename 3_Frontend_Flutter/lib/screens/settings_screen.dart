@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:local_auth/local_auth.dart';
 
 import '../core/api.dart';
+import '../core/fcm_service.dart';
 import '../core/format.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
@@ -153,6 +154,18 @@ class SettingsScreen extends StatelessWidget {
                     title: const Text('Máy chủ API'),
                     subtitle: Text(Session.I.demo ? 'Chế độ Demo (không dùng server/MySQL)' : Session.I.baseUrl,
                         style: const TextStyle(color: AppColors.muted)),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: const Icon(Icons.notifications_active_rounded, color: AppColors.warn),
+                    title: const Text('Thông báo đẩy (khi tắt App)'),
+                    subtitle: const Text('Gửi thử Push FCM — rung/báo chuông cả khi đã thoát App', style: TextStyle(color: AppColors.muted, fontSize: 12.5)),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () async {
+                      toast(context, 'Đang gửi thông báo thử...');
+                      final msg = await FcmService.I.sendTest();
+                      if (context.mounted) toast(context, msg);
+                    },
                   ),
                   const Divider(),
                   ListTile(

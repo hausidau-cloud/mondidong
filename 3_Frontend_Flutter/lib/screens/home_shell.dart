@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api.dart';
+import '../core/fcm_service.dart';
 import '../core/notification_service.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
@@ -37,6 +38,7 @@ class _HomeShellState extends State<HomeShell> {
   void initState() {
     super.initState();
     NotificationService.I.init();
+    FcmService.I.registerWithServer();
     _loadReadState();
     _poll();
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _poll());

@@ -776,7 +776,7 @@ public class DataStore
             // Tự động đánh giá các kịch bản tự động hóa thông minh (Smart Routines)
             try
             {
-                EvaluateAutomationRules(dev.StationId ?? dev.Id, record.AirTemp, record.AirHum, record.DewPoint, record.ProbeTemp, record.LightPct, dev.Aqi, dev.GasPpm, dev.SoilHum, dev.WaterLevel);
+                EvaluateAutomationRules(dev.StationId ?? dev.Id, record.AirTemp, record.AirHum, record.DewPoint, record.ProbeTemp, record.LightPct, dev.Aqi, dev.GasPpm, dev.SoilHum, dev.WaterLevel, dev.Tds);
             }
             catch { }
 
@@ -874,6 +874,23 @@ public class DataStore
                     ResolvedAt = alert.ResolvedAt
                 });
                 db.SaveChanges();
+
+                // PUSH FCM: rung/báo chuông điện thoại ngay cả khi đã tắt hẳn App (gửi trước Email để không bị chậm do SMTP)
+                try
+                {
+                    var pushService = scope.ServiceProvider.GetService<PushService>();
+                    if (pushService != null && pushService.IsConfigured)
+                    {
+                        var pDev = GetDevice(alert.DeviceId);
+                        var pName = pDev?.Name ?? $"Trạm #{alert.StationId}";
+                        var icon = alert.Level == "DANGER" ? "🚨" : "⚠️";
+                        await pushService.SendToAllAsync($"{icon} {pName}: {alert.Type}", alert.Message, alert.Level, alert.StationId ?? pDev?.StationId ?? pDev?.Id);
+                    }
+                }
+                catch (Exception pex)
+                {
+                    Console.WriteLine(">> Note Push FCM: " + pex.Message);
+                }
 
                 // GỬI EMAIL CẢNH BÁO TỚI GMAIL CỦA CÁC TÀI KHOẢN ĐÃ ĐĂNG KÝ
                 var emailService = scope.ServiceProvider.GetService<EmailService>();
@@ -1714,6 +1731,22 @@ public class DataStore
                 TargetLevel = 2,
                 DurationSeconds = 0,
                 CreatedAt = now
+            },
+            new AutomationRule
+            {
+                Id = $"auto_{stationId}_7",
+                StationId = stationId,
+                Name = "Xả/lọc nước khi TDS cao",
+                Icon = "tds",
+                IsEnabled = true,
+                ConditionType = "TDS_GT",
+                ThresholdValue = 300.0,
+                ActionType = "ACTUATOR_ON",
+                TargetId = "pump",
+                TargetName = "Máy bơm tưới",
+                TargetLevel = 1,
+                DurationSeconds = 60,
+                CreatedAt = now
             }
         };
     }
@@ -1850,9 +1883,9 @@ public class DataStore
         return true;
     }
 
-    public void EvaluateAutomationRules(int stationId, double? airTemp, double? airHum, double? dewPoint, double? probeTemp, int? lightPct = null, int? aqi = null, int? gasPpm = null, double? soilHum = null, int? waterLevel = null)
+    public void EvaluateAutomationRules(int stationId, double? airTemp, double? airHum, double? dewPoint, double? probeTemp, int? lightPct = null, int? aqi = null, int? gasPpm = null, double? soilHum = null, int? waterLevel = null, int? tds = null)
     {
-        if (!airTemp.HasValue && !airHum.HasValue && !lightPct.HasValue && !aqi.HasValue && !gasPpm.HasValue && !soilHum.HasValue && !waterLevel.HasValue) return;
+        if (!airTemp.HasValue && !airHum.HasValue && !lightPct.HasValue && !aqi.HasValue && !gasPpm.HasValue && !soilHum.HasValue && !waterLevel.HasValue && !tds.HasValue) return;
         var aTemp = airTemp ?? probeTemp ?? 0.0;
         var aHum = airHum ?? 0.0;
         var dPoint = dewPoint ?? aTemp;
@@ -1879,7 +1912,7 @@ public class DataStore
                     // ESP32 chi dung DHT11 + LED, tat cac kich ban phun suong / den quang hop mac dinh
                     foreach (var r in list)
                     {
-                        if (r.TargetId == "misting" || r.TargetId == "light") r.IsEnabled = false;
+                        if (r.TargetId == "misting" || r.TargetId == "light" || r.ConditionType == "TDS_GT") r.IsEnabled = false;
                     }
                 }
                 StationAutomations[stationId] = list;
@@ -1894,7 +1927,9 @@ public class DataStore
                 {
                     if (DateTimeOffset.TryParse(rule.LastTriggeredAt, out var lastTime))
                     {
-                        var cooldown = Math.Max(30, rule.DurationSeconds ?? 60);
+                        // Kịch bản nước (TDS): nghỉ tối thiểu 5 phút để bơm xả không chạy liên tục khi nước còn đục
+                        var minCooldown = rule.ConditionType.Equals("TDS_GT", StringComparison.OrdinalIgnoreCase) ? 300 : 30;
+                        var cooldown = Math.Max(minCooldown, rule.DurationSeconds ?? 60);
                         if ((now - lastTime).TotalSeconds < cooldown)
                         {
                             continue;
@@ -1934,6 +1969,10 @@ public class DataStore
                         break;
                     case "WATER_LT":
                         triggered = (waterLevel ?? 80) <= rule.ThresholdValue;
+                        break;
+                    case "TDS_GT":
+                        // Chỉ Pico có cảm biến TDS; chỉ kích hoạt khi có số đo thật
+                        triggered = !isEsp32 && tds.HasValue && tds.Value >= rule.ThresholdValue;
                         break;
                     case "SOIL_LT":
                         triggered = (soilHum ?? 65.0) <= rule.ThresholdValue;

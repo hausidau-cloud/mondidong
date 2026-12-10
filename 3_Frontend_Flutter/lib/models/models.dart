@@ -1111,6 +1111,8 @@ class AutomationRule {
         return 'Quang trở LDR ≥ $val% (Nắng gắt)';
       case 'DEW_MARGIN_LT':
         return 'Biên sương (T−Td) ≤ $val°C';
+      case 'TDS_GT':
+        return 'Độ sạch nước TDS ≥ $val ppm';
       default:
         return '$conditionType $val';
     }

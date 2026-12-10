@@ -1073,6 +1073,9 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
     } else if (rule.icon == 'water_drop' || rule.targetId == 'misting') {
       icon = Icons.water_drop_rounded;
       iconColor = const Color(0xFF0EA5E9);
+    } else if (rule.conditionType == 'TDS_GT' || rule.icon == 'tds') {
+      icon = Icons.opacity_rounded;
+      iconColor = const Color(0xFF22D3EE);
     } else if (rule.icon == 'fire' || rule.conditionType == 'GAS_GT') {
       icon = Icons.local_fire_department_rounded;
       iconColor = AppColors.danger;
@@ -1272,6 +1275,17 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
         'targetLevel': 2,
         'actionType': 'ACTUATOR_ON',
         'durationSec': 180,
+      },
+      'TDS_GT': {
+        'label': '🚰 Nước đục / TDS cao (≥)',
+        'unit': 'ppm',
+        'defaultThresh': '300.0',
+        'defaultName': 'Xả/lọc nước khi TDS cao',
+        'helper': 'Độ sạch nước TDS (ppm). >300 kém, >500 ô nhiễm. Có nghỉ tối thiểu 5 phút giữa 2 lần chạy. Chỉ áp dụng trạm Pico.',
+        'targetId': 'pump',
+        'targetLevel': 1,
+        'actionType': 'ACTUATOR_ON',
+        'durationSec': 60,
       },
       'GAS_GT': {
         'label': '🔥 Khói / Gas MQ-2 cao (≥) [Đang phát triển]',
@@ -1486,7 +1500,9 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
                   FilledButton.icon(
                     onPressed: () async {
                       final val = double.tryParse(threshCtrl.text.replaceAll(',', '.')) ?? 35.0;
-                      final icon = conditionType.startsWith('LIGHT')
+                      final icon = conditionType == 'TDS_GT'
+                          ? 'tds'
+                          : conditionType.startsWith('LIGHT')
                           ? 'lightbulb'
                           : (conditionType == 'GAS_GT' || targetId == 'siren'
                               ? 'fire'
