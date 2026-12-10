@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "838240499253",
+    "project_id": "thermoguard-cc628",
+    "storage_bucket": "thermoguard-cc628.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:838240499253:android:b7f48b352d147fc307e37c",
+        "android_client_info": {
+          "package_name": "com.example.laptrinhdidong"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyD1lePpWTay0FGglsdc7Su3lS60NbkuGLU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

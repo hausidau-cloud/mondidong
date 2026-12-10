@@ -6,17 +6,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'api.dart';
+import 'notification_service.dart';
+
+@pragma('vm:entry-point')
+Future<void> _firebaseBackgroundHandler(RemoteMessage message) async {
+  // Khi App da tat han, he dieu hanh Android tu hien thi notification tren thanh trang thai
+  // theo kenh thermoguard_alerts_v1 da khai bao trong AndroidManifest.xml.
+  if (Firebase.apps.isEmpty) {
+    try {
+      await Firebase.initializeApp();
+    } catch (_) {}
+  }
+}
 
 /// Push Notification qua Firebase Cloud Messaging (FCM).
 /// Giup dien thoai rung / bao chuong khi co canh bao ke ca khi da tat han App.
-///
-/// Cau hinh trong file `.env` (lay tu file google-services.json cua Firebase):
-///   FIREBASE_PROJECT_ID=...      (project_info.project_id)
-///   FIREBASE_APP_ID=...          (client[0].client_info.mobilesdk_app_id)
-///   FIREBASE_API_KEY=...         (client[0].api_key[0].current_key)
-///   FIREBASE_SENDER_ID=...       (project_info.project_number)
-///
-/// Chua cau hinh -> service tu bo qua, App van chay binh thuong.
 class FcmService {
   FcmService._();
   static final FcmService I = FcmService._();
@@ -25,35 +29,59 @@ class FcmService {
   bool enabled = false;
   String? _token;
   StreamSubscription<String>? _refreshSub;
+  StreamSubscription<RemoteMessage>? _fgSub;
 
   static String? _env(String k) {
     final v = dotenv.env[k]?.trim();
     return (v == null || v.isEmpty) ? null : v;
   }
 
-  /// Khoi tao Firebase tu .env. Tra ve true neu da san sang.
+  /// Khoi tao Firebase tu native strings.xml hoac .env. Tra ve true neu da san sang.
   Future<bool> _init() async {
     if (enabled) return true;
     if (_initTried || kIsWeb) return false;
     _initTried = true;
     try {
-      final projectId = _env('FIREBASE_PROJECT_ID');
-      final appId = _env('FIREBASE_APP_ID');
-      final apiKey = _env('FIREBASE_API_KEY');
-      final senderId = _env('FIREBASE_SENDER_ID');
-      if (projectId == null || appId == null || apiKey == null || senderId == null) {
-        debugPrint('>> FCM: chua cau hinh FIREBASE_* trong .env, bo qua push');
-        return false;
+      if (Firebase.apps.isEmpty) {
+        final projectId = _env('FIREBASE_PROJECT_ID');
+        final appId = _env('FIREBASE_APP_ID');
+        final apiKey = _env('FIREBASE_API_KEY');
+        final senderId = _env('FIREBASE_SENDER_ID');
+        if (projectId != null && appId != null && apiKey != null && senderId != null) {
+          await Firebase.initializeApp(
+            options: FirebaseOptions(
+              apiKey: apiKey,
+              appId: appId,
+              messagingSenderId: senderId,
+              projectId: projectId,
+            ),
+          );
+        } else {
+          await Firebase.initializeApp();
+        }
       }
-      await Firebase.initializeApp(
-        options: FirebaseOptions(
-          apiKey: apiKey,
-          appId: appId,
-          messagingSenderId: senderId,
-          projectId: projectId,
-        ),
-      );
+
+      FirebaseMessaging.onBackgroundMessage(_firebaseBackgroundHandler);
       await FirebaseMessaging.instance.requestPermission(alert: true, badge: true, sound: true);
+      await FirebaseMessaging.instance.setForegroundNotificationPresentationOptions(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+
+      // Khi App dang mo, van hien banner chuong/rung neu nhan Push FCM
+      _fgSub ??= FirebaseMessaging.onMessage.listen((msg) {
+        final n = msg.notification;
+        if (n != null) {
+          NotificationService.I.showAlert(
+            id: DateTime.now().millisecondsSinceEpoch.remainder(100000),
+            title: n.title ?? 'ThermoGuard IoT',
+            body: n.body ?? '',
+            isDanger: (msg.data['level'] ?? 'DANGER') == 'DANGER',
+          );
+        }
+      });
+
       enabled = true;
       return true;
     } catch (e) {
@@ -92,16 +120,17 @@ class FcmService {
     } catch (_) {}
   }
 
-  /// Gui thu 1 thong bao Push tu may chu. Tra ve thong diep ket qua de hien cho nguoi dung.
+  /// Gui thu 1 thong bao Push tu may chu (hen sau 10s de kip vuot tat App).
   Future<String> sendTest() async {
+    _initTried = false;
     if (!await _init()) {
-      return 'App chưa cấu hình Firebase (thiếu FIREBASE_* trong file .env).';
+      return 'Không khởi tạo được Firebase trên thiết bị này.';
     }
     await registerWithServer();
     try {
-      final j = await Session.I.post('push/test?delay=15', {});
+      final j = await Session.I.post('push/test?delay=10', {});
       if (j['ok'] == true) {
-        return 'Đã hẹn gửi sau ${j['scheduled_in'] ?? 15}s — hãy VUỐT TẮT HẲN App ngay bây giờ để thử!';
+        return 'Đã hẹn gửi sau ${j['scheduled_in'] ?? 10}s — hãy VUỐT TẮT HẲN App ngay bây giờ để thử!';
       }
       return (j['message'] ?? 'Máy chủ chưa gửi được Push').toString();
     } catch (e) {

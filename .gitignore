@@ -46,3 +46,6 @@ __pycache__/
 
 # Giữ lại file .env trong Flutter để app chạy được
 !3_Frontend_Flutter/.env
+
+# Tuyệt đối không commit khóa bí mật Firebase Service Account
+*firebase-adminsdk*.json

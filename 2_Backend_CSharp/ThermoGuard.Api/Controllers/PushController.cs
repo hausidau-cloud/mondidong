@@ -55,7 +55,38 @@ public class PushController : ControllerBase
 
     /// <summary>GET /api/push/status: Kiểm tra máy chủ đã cấu hình Firebase chưa</summary>
     [HttpGet("status")]
-    public IActionResult Status() => Ok(new { ok = true, configured = _push.IsConfigured, devices = _push.TokenCount });
+    public async Task<IActionResult> Status([FromQuery] bool verify = false)
+    {
+        bool? oauthOk = verify && _push.IsConfigured ? await _push.VerifyOAuthAsync() : null;
+        return Ok(new
+        {
+            ok = true,
+            configured = _push.IsConfigured,
+            project_id = _push.ProjectId,
+            oauth_verified = oauthOk,
+            devices = _push.TokenCount
+        });
+    }
+
+    public class PushConfigRequest
+    {
+        public string? service_account_json { get; set; }
+    }
+
+    /// <summary>POST /api/push/configure: Admin cập nhật khóa Firebase Service Account trực tiếp vào MySQL Cloud</summary>
+    [HttpPost("configure")]
+    public IActionResult Configure([FromBody] PushConfigRequest req)
+    {
+        var user = GetCurrentUser();
+        if (user == null || user.Role != "admin")
+            return Unauthorized(new { ok = false, error = "Chỉ Quản trị viên mới được phép cấu hình Firebase" });
+        if (string.IsNullOrWhiteSpace(req.service_account_json))
+            return BadRequest(new { ok = false, error = "Thiếu nội dung service_account_json" });
+
+        var (ok, msg) = _push.SaveServiceAccountJson(req.service_account_json);
+        if (!ok) return BadRequest(new { ok = false, error = msg });
+        return Ok(new { ok = true, configured = _push.IsConfigured, project_id = _push.ProjectId, message = msg });
+    }
 
     /// <summary>POST /api/push/test?delay=15: Gửi thử một thông báo tới tất cả điện thoại đã đăng ký (delay giây để kịp tắt App)</summary>
     [HttpPost("test")]
