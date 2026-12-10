@@ -220,6 +220,24 @@ public class AutomationRule
     [JsonPropertyName("notify_alert")]
     public bool NotifyAlert { get; set; } = true;
 
+    [JsonPropertyName("run_once")]
+    public bool RunOnce { get; set; } = false;
+
+    [JsonPropertyName("is_active_incident")]
+    public bool IsActiveIncident { get; set; } = false;
+
+    [JsonPropertyName("active_state_text")]
+    public string? ActiveStateText { get; set; }
+
+    [JsonIgnore]
+    public DateTime? IncidentStartedVn { get; set; }
+
+    [JsonIgnore]
+    public DateTime? LastPulseVn { get; set; }
+
+    [JsonIgnore]
+    public bool EscalatedSent { get; set; } = false;
+
     [JsonPropertyName("last_triggered_at")]
     public string? LastTriggeredAt { get; set; }
 

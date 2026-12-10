@@ -144,6 +144,7 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
   String? _editingRuleId;
   String _selCond = 'TEMP_GT';
   bool _selNotify = true;
+  bool _selRunOnce = false;
   String _selTarget = 'misting';
   int _selDuration = 30; // giây (0 = chạy tới khi hạ dưới ngưỡng)
 
@@ -159,6 +160,19 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
     _loadSchedules();
     _loadActuators();
     _loadAutomations();
+  }
+
+  @override
+  void didUpdateWidget(covariant ControlTab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.station.lastSeen != widget.station.lastSeen ||
+        oldWidget.station.airTemp != widget.station.airTemp ||
+        oldWidget.station.relayOn != widget.station.relayOn) {
+      if (!_busy) {
+        _loadActuators();
+        _loadAutomations();
+      }
+    }
   }
 
   @override
@@ -348,6 +362,7 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
           ? rule.thresholdValue.toStringAsFixed(0)
           : rule.thresholdValue.toStringAsFixed(1);
       _selNotify = rule.notifyAlert;
+      _selRunOnce = rule.runOnce;
       _selTarget = rule.targetId;
       _selDuration = rule.durationSeconds;
     });
@@ -358,8 +373,46 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
     final spec = _specOf(_selCond);
     setState(() {
       _editingRuleId = null;
+      _selRunOnce = false;
       _threshCtrl.text = spec.step >= 1 ? spec.defaultVal.toStringAsFixed(0) : spec.defaultVal.toStringAsFixed(1);
     });
+  }
+
+  String _smartLogicPreview() {
+    final spec = _specOf(_selCond);
+    final t = double.tryParse(_threshCtrl.text.replaceAll(',', '.')) ?? spec.defaultVal;
+    final tStr = spec.step >= 1 ? t.toStringAsFixed(0) : t.toStringAsFixed(1);
+    if (_selRunOnce) {
+      return 'Chế độ 1 lần: Chạm $tStr${spec.unit} sẽ báo thông báo & chạy thiết bị đúng 1 lần rồi tự gạt tắt công tắc.';
+    }
+    String safeStr;
+    switch (_selCond) {
+      case 'TEMP_GT':
+      case 'PROBE_GT':
+        safeStr = '≤ ${(t - 1.0).toStringAsFixed(1)}°C';
+        break;
+      case 'TEMP_LT':
+        safeStr = '≥ ${(t + 1.0).toStringAsFixed(1)}°C';
+        break;
+      case 'HUM_GT':
+        safeStr = '≤ ${(t - 4).clamp(0, 100).toStringAsFixed(0)}%';
+        break;
+      case 'HUM_LT':
+        safeStr = '≥ ${(t + 4).clamp(0, 100).toStringAsFixed(0)}%';
+        break;
+      case 'TDS_GT':
+        safeStr = '≤ ${(t - 25).clamp(0, 2000).toStringAsFixed(0)} ppm';
+        break;
+      case 'LIGHT_GT':
+        safeStr = '≤ ${(t - 10).clamp(0, 100).toStringAsFixed(0)}%';
+        break;
+      case 'LIGHT_LT':
+        safeStr = '≥ ${(t + 10).clamp(0, 100).toStringAsFixed(0)}%';
+        break;
+      default:
+        safeStr = 'mức an toàn';
+    }
+    return 'Vòng lặp 4 bước: Chạm $tStr${spec.unit} báo 1 lần & bật thiết bị (không spam) · Quá 5p chưa hạ sẽ nhắc khẩn · Hạ về $safeStr tự tắt & báo ổn định.';
   }
 
   Future<void> _saveQuickRule(Station s) async {
@@ -409,6 +462,7 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
       targetLevel: _selTarget == 'fan' ? 2 : (_selTarget == 'light' ? (isTurnOffAction ? 0 : 100) : 1),
       durationSeconds: isTurnOffAction ? 0 : _selDuration,
       notifyAlert: _selNotify,
+      runOnce: _selRunOnce,
       createdAt: '',
     );
 
@@ -1004,6 +1058,7 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
                     Expanded(
                       child: TextField(
                         controller: _threshCtrl,
+                        onChanged: (_) => setState(() {}),
                         textAlign: TextAlign.center,
                         keyboardType: const TextInputType.numberWithOptions(decimal: true),
                         style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: spec.color),
@@ -1110,7 +1165,7 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        const Text('Chạy trong: ', style: TextStyle(fontSize: 11.5, color: AppColors.text2)),
+                        const Text('Nhịp chạy: ', style: TextStyle(fontSize: 11.5, color: AppColors.text2)),
                         const SizedBox(width: 4),
                         for (final (sec, lbl) in durations)
                           Padding(
@@ -1126,6 +1181,55 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
                     ),
                   ),
                 ],
+
+                const SizedBox(height: 10),
+                const Text(
+                  '4. KIỂU VẬN HÀNH:',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF38BDF8), letterSpacing: 0.4),
+                ),
+                const SizedBox(height: 6),
+                SegmentedButton<bool>(
+                  showSelectedIcon: false,
+                  segments: const [
+                    ButtonSegment<bool>(
+                      value: false,
+                      icon: Icon(Icons.loop_rounded, size: 15),
+                      label: Text('Canh liên tục (Khép kín)', style: TextStyle(fontSize: 11.5)),
+                    ),
+                    ButtonSegment<bool>(
+                      value: true,
+                      icon: Icon(Icons.looks_one_rounded, size: 15),
+                      label: Text('Báo 1 lần rồi tự tắt', style: TextStyle(fontSize: 11.5)),
+                    ),
+                  ],
+                  selected: {_selRunOnce},
+                  onSelectionChanged: _busy ? null : (v) => setState(() => _selRunOnce = v.first),
+                ),
+                const SizedBox(height: 8),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: AppColors.surface,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.only(top: 1),
+                        child: Icon(Icons.auto_fix_high_rounded, size: 14, color: Color(0xFF38BDF8)),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          _smartLogicPreview(),
+                          style: const TextStyle(fontSize: 11, color: AppColors.text2, height: 1.35),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
 
                 const SizedBox(height: 12),
                 Row(
@@ -1236,9 +1340,40 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
           Row(
             children: [
               Expanded(
-                child: Text(
-                  rule.triggerCount > 0 ? 'Đã chạy ${rule.triggerCount} lần' : 'Đang canh ngưỡng tự động',
-                  style: const TextStyle(fontSize: 11, color: AppColors.text3),
+                child: Row(
+                  children: [
+                    Container(
+                      width: 7,
+                      height: 7,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: !rule.isEnabled
+                            ? AppColors.muted
+                            : (rule.isActiveIncident ? AppColors.warn : AppColors.ok),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        (rule.activeStateText != null && rule.activeStateText!.isNotEmpty)
+                            ? rule.activeStateText!
+                            : (!rule.isEnabled
+                                ? 'Đang tạm dừng'
+                                : (rule.triggerCount > 0
+                                    ? 'Đang canh ngưỡng · Đã xử lý ${rule.triggerCount} lần'
+                                    : 'Đang canh ngưỡng tự động')),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: rule.isActiveIncident ? FontWeight.w700 : FontWeight.w500,
+                          color: !rule.isEnabled
+                              ? AppColors.muted
+                              : (rule.isActiveIncident ? AppColors.warn : AppColors.text2),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
               TextButton.icon(

@@ -1038,6 +1038,9 @@ class AutomationRule {
   int targetLevel;
   int durationSeconds;
   bool notifyAlert;
+  bool runOnce;
+  bool isActiveIncident;
+  String? activeStateText;
   String? lastTriggeredAt;
   int triggerCount;
   String createdAt;
@@ -1056,6 +1059,9 @@ class AutomationRule {
     this.targetLevel = 1,
     this.durationSeconds = 30,
     this.notifyAlert = true,
+    this.runOnce = false,
+    this.isActiveIncident = false,
+    this.activeStateText,
     this.lastTriggeredAt,
     this.triggerCount = 0,
     required this.createdAt,
@@ -1076,6 +1082,9 @@ class AutomationRule {
       targetLevel: (j['target_level'] as num?)?.toInt() ?? 1,
       durationSeconds: (j['duration_seconds'] as num?)?.toInt() ?? 30,
       notifyAlert: j['notify_alert'] != false,
+      runOnce: j['run_once'] == true,
+      isActiveIncident: j['is_active_incident'] == true,
+      activeStateText: j['active_state_text']?.toString(),
       lastTriggeredAt: j['last_triggered_at']?.toString(),
       triggerCount: (j['trigger_count'] as num?)?.toInt() ?? 0,
       createdAt: (j['created_at'] ?? '').toString(),
@@ -1096,6 +1105,7 @@ class AutomationRule {
         'target_level': targetLevel,
         'duration_seconds': durationSeconds,
         'notify_alert': notifyAlert,
+        'run_once': runOnce,
       };
 
   String get conditionText {
@@ -1143,7 +1153,8 @@ class AutomationRule {
       final act = actionType == 'ACTUATOR_ON' ? 'Bật' : 'Tắt';
       devPart = '$act $targetName$durStr';
     }
-    return alertPart.isNotEmpty ? '$alertPart + $devPart' : devPart;
+    final base = alertPart.isNotEmpty ? '$alertPart + $devPart' : devPart;
+    return runOnce ? '$base · Chạy 1 lần' : base;
   }
 }
 

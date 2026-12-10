@@ -665,10 +665,18 @@ public class DataStore
             }
             else if (status == "OK")
             {
-                ResolveAlertsForDevice(dev.Id, exceptType: "OFFLINE");
+                ResolveAlertsForDevice(dev.Id, exceptType: "OFFLINE", excludeAutoRules: true);
             }
 
             ResolveAlertsForDevice(dev.Id, onlyType: "OFFLINE");
+
+            // Tự động đánh giá vòng lặp khép kín 4 bước (Cảnh báo 1 lần + Tự bật thiết bị + Hạ nhiệt Hysteresis tự tắt)
+            try
+            {
+                EvaluateAutomationRules(dev.StationId ?? dev.Id, airT, airH, dew, probeT, dev.LightPct, dev.Aqi, dev.GasPpm, dev.SoilHum, dev.WaterLevel, dev.Tds);
+            }
+            catch { }
+
             dev.OpenAlerts = Alerts.Count(a => a.DeviceId == dev.Id && !a.IsResolved);
 
             int finalRelay = dev.RelayState;
@@ -686,8 +694,9 @@ public class DataStore
                 bool reqHum = (airH != null && airH > dev.AirHumMax);
                 bool reqDark = (lightRaw != null && lightRaw >= 30000);
                 bool reqTds = (!dev.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase) && dev.Tds.HasValue && dev.Tds.Value > dev.TdsMax);
+                bool reqAutoRule = HasActiveAutomationOutput(dev.StationId ?? dev.Id);
 
-                if (reqHot || reqHum || reqDark || reqTds)
+                if (reqHot || reqHum || reqDark || reqTds || reqAutoRule)
                 {
                     finalRelay = 1;
                 }
@@ -699,7 +708,7 @@ public class DataStore
                     bool safeDark = (lightRaw == null || lightRaw <= 20000);
                     bool safeTds = (dev.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase) || !dev.Tds.HasValue || dev.Tds.Value <= dev.TdsMax - 20);
 
-                    if (safeHot && safeHum && safeDark && safeTds)
+                    if (safeHot && safeHum && safeDark && safeTds && !reqAutoRule)
                     {
                         finalRelay = 0;
                     }
@@ -772,13 +781,6 @@ public class DataStore
             });
 
             dev.OpenAlerts = Alerts.Count(a => a.DeviceId == dev.Id && !a.IsResolved);
-
-            // Tự động đánh giá các kịch bản tự động hóa thông minh (Smart Routines)
-            try
-            {
-                EvaluateAutomationRules(dev.StationId ?? dev.Id, record.AirTemp, record.AirHum, record.DewPoint, record.ProbeTemp, record.LightPct, dev.Aqi, dev.GasPpm, dev.SoilHum, dev.WaterLevel, dev.Tds);
-            }
-            catch { }
 
             string? pendingOtaUrl = null;
             Controllers.OtaController.PendingOtaUrls.TryRemove(dev.DeviceCode, out pendingOtaUrl);
@@ -955,7 +957,7 @@ public class DataStore
         });
     }
 
-    public void ResolveAlertsForDevice(int deviceId, string? onlyType = null, string? exceptType = null)
+    public void ResolveAlertsForDevice(int deviceId, string? onlyType = null, string? exceptType = null, bool excludeAutoRules = false)
     {
         List<int> alertIdsToUpdate;
         string resolvedTime = TimeHelper.VnNowStr;
@@ -967,6 +969,8 @@ public class DataStore
                 query = query.Where(a => a.Type == onlyType);
             if (!string.IsNullOrEmpty(exceptType))
                 query = query.Where(a => a.Type != exceptType);
+            if (excludeAutoRules)
+                query = query.Where(a => !a.Type.StartsWith("AUTO_", StringComparison.OrdinalIgnoreCase));
 
             var toResolve = query.ToList();
             if (toResolve.Count == 0) return;
@@ -990,6 +994,8 @@ public class DataStore
                     dbQuery = dbQuery.Where(a => a.Type == onlyType);
                 if (!string.IsNullOrEmpty(exceptType))
                     dbQuery = dbQuery.Where(a => a.Type != exceptType);
+                if (excludeAutoRules)
+                    dbQuery = dbQuery.Where(a => !a.Type.StartsWith("AUTO_"));
 
                 var dbAlerts = dbQuery.ToList();
                 foreach (var da in dbAlerts)
@@ -1715,6 +1721,12 @@ public class DataStore
                 existing.TargetLevel = rule.TargetLevel;
                 existing.DurationSeconds = rule.DurationSeconds;
                 existing.NotifyAlert = rule.NotifyAlert;
+                existing.RunOnce = rule.RunOnce;
+                existing.IsActiveIncident = false;
+                existing.IncidentStartedVn = null;
+                existing.LastPulseVn = null;
+                existing.EscalatedSent = false;
+                existing.ActiveStateText = null;
                 return existing;
             }
             else
@@ -1730,6 +1742,7 @@ public class DataStore
 
     public bool ToggleAutomation(string ruleId, bool isEnabled)
     {
+        AutomationRule? changedRule = null;
         lock (StationAutomations)
         {
             foreach (var list in StationAutomations.Values)
@@ -1738,23 +1751,112 @@ public class DataStore
                 if (rule != null)
                 {
                     rule.IsEnabled = isEnabled;
-                    return true;
+                    if (!isEnabled)
+                    {
+                        rule.IsActiveIncident = false;
+                        rule.IncidentStartedVn = null;
+                        rule.EscalatedSent = false;
+                        rule.ActiveStateText = "Đang tạm dừng";
+                        changedRule = rule;
+                    }
+                    else
+                    {
+                        rule.ActiveStateText = "Đang canh ngưỡng tự động";
+                    }
+                    break;
                 }
             }
-            return false;
         }
+
+        if (changedRule != null)
+        {
+            StopRuleOutputAndResolve(changedRule, "Người dùng tắt quy tắc");
+            return true;
+        }
+        return isEnabled;
     }
 
     public bool DeleteAutomation(string ruleId)
     {
+        AutomationRule? deletedRule = null;
         lock (StationAutomations)
         {
             foreach (var list in StationAutomations.Values)
             {
-                var removed = list.RemoveAll(r => r.Id == ruleId);
-                if (removed > 0) return true;
+                var found = list.FirstOrDefault(r => r.Id == ruleId);
+                if (found != null)
+                {
+                    deletedRule = found;
+                    list.Remove(found);
+                    break;
+                }
             }
-            return false;
+        }
+        if (deletedRule != null)
+        {
+            StopRuleOutputAndResolve(deletedRule, "Đã xóa quy tắc");
+            return true;
+        }
+        return false;
+    }
+
+    private bool HasActiveAutomationOutput(int stationId)
+    {
+        bool hasContinuousRule = false;
+        lock (StationAutomations)
+        {
+            if (StationAutomations.TryGetValue(stationId, out var rules) && rules != null)
+            {
+                hasContinuousRule = rules.Any(r =>
+                    r.IsEnabled &&
+                    r.IsActiveIncident &&
+                    !r.TargetId.Equals("none", StringComparison.OrdinalIgnoreCase) &&
+                    (r.TargetId.Equals("relay", StringComparison.OrdinalIgnoreCase) || (r.DurationSeconds ?? 0) == 0));
+            }
+        }
+        if (hasContinuousRule) return true;
+
+        lock (StationActuators)
+        {
+            if (StationActuators.TryGetValue(stationId, out var acts) && acts != null)
+            {
+                if (acts.Any(a => !a.Id.Equals("light", StringComparison.OrdinalIgnoreCase) && a.State))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private void StopRuleOutputAndResolve(AutomationRule rule, string reason)
+    {
+        var dev = Devices.FirstOrDefault(d => d.StationId == rule.StationId) ?? GetDevice(rule.StationId);
+        if (dev != null)
+        {
+            ResolveAlertsForDevice(dev.Id, onlyType: $"AUTO_{rule.Id}");
+        }
+
+        if (rule.TargetId.Equals("none", StringComparison.OrdinalIgnoreCase)) return;
+
+        if (rule.TargetId.Equals("relay", StringComparison.OrdinalIgnoreCase))
+        {
+            if (dev != null && dev.RelayMode == "AUTO")
+            {
+                dev.RelayState = 0;
+                AddRelayLog(new RelayLogItem
+                {
+                    DeviceId = dev.Id,
+                    StationId = dev.StationId,
+                    Action = "RELAY_OFF",
+                    Source = "AUTO",
+                    Reason = reason,
+                    FullName = "Hệ thống Tự động hóa",
+                    CreatedAt = TimeHelper.VnNowStr
+                });
+            }
+        }
+        else
+        {
+            UpdateActuator(rule.StationId, rule.TargetId, false, "AUTO", rule.TargetLevel ?? 1, reason);
         }
     }
 
@@ -1774,62 +1876,61 @@ public class DataStore
         return TriggerAutomationRule(rule, operatorName);
     }
 
-    private readonly Dictionary<string, DateTime> _lastRuleAlertVn = new();
-
-    public bool TriggerAutomationRule(AutomationRule rule, string operatorName = "Hệ thống Tự động hóa", string? sensorDetail = null, bool fromSensor = false)
+    public bool TriggerAutomationRule(
+        AutomationRule rule,
+        string operatorName = "Hệ thống Tự động hóa",
+        string? sensorDetail = null,
+        bool sendAlertNow = true,
+        bool forcePulseOff = false)
     {
+        var nowVn = TimeHelper.VnNow;
         lock (StationAutomations)
         {
             rule.LastTriggeredAt = TimeHelper.VnNowStr;
+            rule.LastPulseVn = nowVn;
             rule.TriggerCount++;
         }
 
         var dev = Devices.FirstOrDefault(d => d.StationId == rule.StationId) ?? GetDevice(rule.StationId);
 
-        // 1. Gửi thông báo cảnh báo (App + Push FCM khi tắt App + Email) nếu người dùng bật NotifyAlert
-        if (rule.NotifyAlert && dev != null)
+        // 1. Gửi ĐÚNG 1 thông báo cảnh báo khi vừa chạm ngưỡng (hoặc khi người dùng bấm Chạy thử)
+        if (sendAlertNow && rule.NotifyAlert && dev != null)
         {
-            bool allowAlert = !fromSensor;
-            var nowVn = TimeHelper.VnNow;
-            lock (_lastRuleAlertVn)
+            var actionDesc = rule.TargetId.Equals("none", StringComparison.OrdinalIgnoreCase)
+                ? "Đã gửi thông báo cảnh báo"
+                : $"Đã tự động BẬT {rule.TargetName}";
+            if (rule.RunOnce)
             {
-                if (!_lastRuleAlertVn.TryGetValue(rule.Id, out var lastAlert) || (nowVn - lastAlert).TotalSeconds >= 120)
-                {
-                    _lastRuleAlertVn[rule.Id] = nowVn;
-                    allowAlert = true;
-                }
+                actionDesc += " (Chế độ 1 lần — đã tự tắt quy tắc)";
             }
 
-            if (allowAlert)
-            {
-                var actionDesc = rule.TargetId.Equals("none", StringComparison.OrdinalIgnoreCase)
-                    ? "Đã gửi thông báo cảnh báo"
-                    : $"Đã tự động BẬT {rule.TargetName}";
-                var msg = !string.IsNullOrWhiteSpace(sensorDetail)
-                    ? $"{sensorDetail} → {actionDesc}"
-                    : $"Chạm ngưỡng cài đặt ({rule.Name}: {rule.ThresholdValue:0.#}) → {actionDesc}";
-                var level = (rule.ConditionType is "TEMP_GT" or "PROBE_GT" or "TDS_GT" || rule.TargetId == "siren")
-                    ? "DANGER"
-                    : "WARNING";
+            var msg = !string.IsNullOrWhiteSpace(sensorDetail)
+                ? $"{sensorDetail} → {actionDesc}"
+                : $"Chạm ngưỡng cài đặt ({rule.Name}: {rule.ThresholdValue:0.#}) → {actionDesc}";
+            var level = (rule.ConditionType is "TEMP_GT" or "PROBE_GT" or "TDS_GT" || rule.TargetId == "siren")
+                ? "DANGER"
+                : "WARNING";
 
-                AddAlert(new AlertItem
-                {
-                    DeviceId = dev.Id,
-                    StationId = dev.StationId ?? rule.StationId,
-                    Level = level,
-                    Type = $"AUTO_{rule.ConditionType}",
-                    Message = msg,
-                    IsResolved = false,
-                    CreatedAt = TimeHelper.VnNowStr
-                });
-            }
+            AddAlert(new AlertItem
+            {
+                DeviceId = dev.Id,
+                StationId = dev.StationId ?? rule.StationId,
+                Level = level,
+                Type = $"AUTO_{rule.Id}",
+                Message = msg,
+                IsResolved = false,
+                CreatedAt = TimeHelper.VnNowStr
+            });
         }
 
-        // 2. Thực thi bật/tắt thiết bị người dùng đã chọn (hoặc bỏ qua nếu chọn "Chỉ thông báo")
+        // 2. Thực thi bật/tắt thiết bị người dùng đã chọn
         if (rule.TargetId.Equals("none", StringComparison.OrdinalIgnoreCase))
         {
             return true;
         }
+
+        int pulseSeconds = rule.DurationSeconds ?? 30;
+        if (forcePulseOff && pulseSeconds <= 0) pulseSeconds = 30;
 
         if (rule.TargetId.Equals("relay", StringComparison.OrdinalIgnoreCase))
         {
@@ -1848,6 +1949,19 @@ public class DataStore
                     FullName = operatorName,
                     CreatedAt = TimeHelper.VnNowStr
                 });
+
+                if (isTurnOn && pulseSeconds > 0 && forcePulseOff)
+                {
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await Task.Delay(pulseSeconds * 1000);
+                            if (dev.RelayMode == "AUTO") dev.RelayState = 0;
+                        }
+                        catch { }
+                    });
+                }
             }
         }
         else
@@ -1855,14 +1969,14 @@ public class DataStore
             var isTurnOn = rule.ActionType == "ACTUATOR_ON";
             UpdateActuator(rule.StationId, rule.TargetId, isTurnOn, "AUTO", rule.TargetLevel ?? 1, operatorName);
 
-            if (isTurnOn && rule.DurationSeconds.HasValue && rule.DurationSeconds.Value > 0)
+            if (isTurnOn && pulseSeconds > 0)
             {
                 _ = Task.Run(async () =>
                 {
                     try
                     {
-                        await Task.Delay(rule.DurationSeconds.Value * 1000);
-                        UpdateActuator(rule.StationId, rule.TargetId, false, "AUTO", rule.TargetLevel ?? 1, $"Tự động tắt sau {rule.DurationSeconds.Value}s ({rule.Name})");
+                        await Task.Delay(pulseSeconds * 1000);
+                        UpdateActuator(rule.StationId, rule.TargetId, false, "AUTO", rule.TargetLevel ?? 1, $"Hết nhịp {pulseSeconds}s ({rule.Name})");
                     }
                     catch { }
                 });
@@ -1881,10 +1995,11 @@ public class DataStore
         var dewMargin = aTemp - dPoint;
 
         bool isEsp32 = false;
+        Device? stationDev = null;
         lock (_lock)
         {
-            var dev = Devices.FirstOrDefault(d => d.StationId == stationId || d.Id == stationId);
-            if (dev != null && dev.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase))
+            stationDev = Devices.FirstOrDefault(d => d.StationId == stationId || d.Id == stationId);
+            if (stationDev != null && stationDev.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase))
             {
                 isEsp32 = true;
             }
@@ -1906,13 +2021,11 @@ public class DataStore
                     int darkPct = Math.Clamp(lightPct.Value, 0, 100);
                     if (darkPct < 25)
                     {
-                        // Trời sáng rõ -> Giảm tắt đèn về 0%
                         lamp.State = false;
                         lamp.Level = 0;
                     }
                     else
                     {
-                        // Trời tối dần (25% -> 100%) -> Độ sáng đèn tăng tương ứng theo độ tối
                         lamp.State = true;
                         lamp.Level = darkPct;
                     }
@@ -1921,8 +2034,11 @@ public class DataStore
             }
         }
 
-        List<(AutomationRule rule, string detail)> toTrigger = new();
-        List<AutomationRule> toRelease = new();
+        var firstTriggers = new List<(AutomationRule rule, string detail, bool runOnce)>();
+        var repeatPulses = new List<(AutomationRule rule, string detail)>();
+        var escalations = new List<(AutomationRule rule, string curVal)>();
+        var recoveries = new List<(AutomationRule rule, string curVal)>();
+
         lock (StationAutomations)
         {
             if (!StationAutomations.TryGetValue(stationId, out var list) || list == null || list.Count == 0)
@@ -1941,97 +2057,264 @@ public class DataStore
 
             var nowVn = TimeHelper.VnNow;
 
-            foreach (var rule in list.Where(r => r.IsEnabled))
+            foreach (var rule in list.Where(r => r.IsEnabled).ToList())
             {
-                bool triggered = false;
+                bool hasSensor = false;
+                bool isViolating = false;
+                bool isSafeRecovered = false;
+                string curVal = "";
                 string detail = "";
+                var T = rule.ThresholdValue;
                 var cType = rule.ConditionType.ToUpperInvariant();
+
                 switch (cType)
                 {
                     case "TEMP_GT":
-                        triggered = (airTemp ?? probeTemp).HasValue && aTemp >= rule.ThresholdValue;
-                        if (triggered) detail = $"Nhiệt độ {aTemp:F1}°C vượt mức cài {rule.ThresholdValue:0.#}°C";
+                        hasSensor = (airTemp ?? probeTemp).HasValue;
+                        if (hasSensor)
+                        {
+                            curVal = $"{aTemp:F1}°C";
+                            isViolating = aTemp >= T;
+                            isSafeRecovered = aTemp <= (T - 1.0); // Hạ mát ít nhất 1.0°C dưới ngưỡng
+                            detail = $"Nhiệt độ {curVal} vượt mức cài {T:0.#}°C";
+                        }
                         break;
                     case "TEMP_LT":
-                        triggered = (airTemp ?? probeTemp).HasValue && aTemp <= rule.ThresholdValue;
-                        if (triggered) detail = $"Nhiệt độ {aTemp:F1}°C xuống dưới mức cài {rule.ThresholdValue:0.#}°C";
+                        hasSensor = (airTemp ?? probeTemp).HasValue;
+                        if (hasSensor)
+                        {
+                            curVal = $"{aTemp:F1}°C";
+                            isViolating = aTemp <= T;
+                            isSafeRecovered = aTemp >= (T + 1.0);
+                            detail = $"Nhiệt độ {curVal} thấp hơn mức cài {T:0.#}°C";
+                        }
                         break;
                     case "PROBE_GT":
-                        triggered = !isEsp32 && probeTemp.HasValue && probeTemp.Value >= rule.ThresholdValue;
-                        if (triggered) detail = $"Nhiệt độ nước {probeTemp!.Value:F1}°C vượt mức cài {rule.ThresholdValue:0.#}°C";
+                        hasSensor = !isEsp32 && probeTemp.HasValue;
+                        if (hasSensor)
+                        {
+                            curVal = $"{probeTemp!.Value:F1}°C";
+                            isViolating = probeTemp.Value >= T;
+                            isSafeRecovered = probeTemp.Value <= (T - 1.0);
+                            detail = $"Nhiệt độ nước {curVal} vượt mức cài {T:0.#}°C";
+                        }
                         break;
                     case "PROBE_LT":
-                        triggered = !isEsp32 && probeTemp.HasValue && probeTemp.Value <= rule.ThresholdValue;
-                        if (triggered) detail = $"Nhiệt độ nước {probeTemp!.Value:F1}°C dưới mức cài {rule.ThresholdValue:0.#}°C";
+                        hasSensor = !isEsp32 && probeTemp.HasValue;
+                        if (hasSensor)
+                        {
+                            curVal = $"{probeTemp!.Value:F1}°C";
+                            isViolating = probeTemp.Value <= T;
+                            isSafeRecovered = probeTemp.Value >= (T + 1.0);
+                            detail = $"Nhiệt độ nước {curVal} dưới mức cài {T:0.#}°C";
+                        }
                         break;
                     case "HUM_GT":
-                        triggered = airHum.HasValue && aHum >= rule.ThresholdValue;
-                        if (triggered) detail = $"Độ ẩm {aHum:F0}% vượt mức cài {rule.ThresholdValue:0.#}%";
+                        hasSensor = airHum.HasValue;
+                        if (hasSensor)
+                        {
+                            curVal = $"{aHum:F0}%";
+                            isViolating = aHum >= T;
+                            isSafeRecovered = aHum <= (T - 4.0); // Hạ độ ẩm ít nhất 4%
+                            detail = $"Độ ẩm {curVal} vượt mức cài {T:0.#}%";
+                        }
                         break;
                     case "HUM_LT":
-                        triggered = airHum.HasValue && aHum <= rule.ThresholdValue;
-                        if (triggered) detail = $"Độ ẩm {aHum:F0}% thấp hơn mức cài {rule.ThresholdValue:0.#}%";
+                        hasSensor = airHum.HasValue;
+                        if (hasSensor)
+                        {
+                            curVal = $"{aHum:F0}%";
+                            isViolating = aHum <= T;
+                            isSafeRecovered = aHum >= (T + 4.0);
+                            detail = $"Độ ẩm {curVal} khô hơn mức cài {T:0.#}%";
+                        }
                         break;
                     case "TDS_GT":
-                        triggered = !isEsp32 && tds.HasValue && tds.Value >= rule.ThresholdValue;
-                        if (triggered) detail = $"Độ sạch nước TDS {tds!.Value} ppm vượt mức cài {rule.ThresholdValue:0.#} ppm";
+                        hasSensor = !isEsp32 && tds.HasValue;
+                        if (hasSensor)
+                        {
+                            curVal = $"{tds!.Value} ppm";
+                            isViolating = tds.Value >= T;
+                            isSafeRecovered = tds.Value <= Math.Max(0, T - 25.0);
+                            detail = $"Độ sạch nước TDS {curVal} vượt mức cài {T:0.#} ppm";
+                        }
                         break;
                     case "LIGHT_GT":
-                        // MKE-S02: Trời càng tối chỉ số % càng tăng
-                        triggered = !isEsp32 && lightPct.HasValue && lightPct.Value >= rule.ThresholdValue;
-                        if (triggered) detail = $"Trời tối (độ tối {lightPct!.Value}% ≥ mức cài {rule.ThresholdValue:0.#}%)";
+                        hasSensor = !isEsp32 && lightPct.HasValue;
+                        if (hasSensor)
+                        {
+                            curVal = $"{lightPct!.Value}%";
+                            isViolating = lightPct.Value >= T;
+                            isSafeRecovered = lightPct.Value <= Math.Max(0, T - 10.0);
+                            detail = $"Trời tối (độ tối {curVal} ≥ mức cài {T:0.#}%)";
+                        }
                         break;
                     case "LIGHT_LT":
-                        // MKE-S02: Trời càng sáng chỉ số % càng giảm
-                        triggered = !isEsp32 && lightPct.HasValue && lightPct.Value <= rule.ThresholdValue;
-                        if (triggered) detail = $"Trời sáng (độ tối giảm còn {lightPct!.Value}% ≤ mức cài {rule.ThresholdValue:0.#}%)";
+                        hasSensor = !isEsp32 && lightPct.HasValue;
+                        if (hasSensor)
+                        {
+                            curVal = $"{lightPct!.Value}%";
+                            isViolating = lightPct.Value <= T;
+                            isSafeRecovered = lightPct.Value >= Math.Min(100, T + 10.0);
+                            detail = $"Trời sáng (độ tối giảm còn {curVal} ≤ mức cài {T:0.#}%)";
+                        }
                         break;
                     case "DEW_MARGIN_LT":
-                        triggered = airTemp.HasValue && dewPoint.HasValue && dewMargin <= rule.ThresholdValue;
-                        if (triggered) detail = $"Nguy cơ đọng sương (T−Td = {dewMargin:F1}°C ≤ {rule.ThresholdValue:0.#}°C)";
+                        hasSensor = airTemp.HasValue && dewPoint.HasValue;
+                        if (hasSensor)
+                        {
+                            curVal = $"{dewMargin:F1}°C";
+                            isViolating = dewMargin <= T;
+                            isSafeRecovered = dewMargin >= (T + 0.8);
+                            detail = $"Nguy cơ đọng sương (T−Td = {curVal} ≤ {T:0.#}°C)";
+                        }
                         break;
                 }
 
-                if (!triggered)
-                {
-                    // Nếu quy tắc cài đặt "Chạy tới khi về dưới ngưỡng" (DurationSeconds == 0) và đã từng bật -> tự tắt khi an toàn
-                    if ((rule.DurationSeconds ?? 0) == 0 && rule.TriggerCount > 0 && !string.IsNullOrEmpty(rule.LastTriggeredAt))
-                    {
-                        toRelease.Add(rule);
-                    }
-                    continue;
-                }
+                if (!hasSensor) continue;
 
-                // Cooldown tính theo giờ Việt Nam đồng nhất với TimeHelper.VnNowStr
-                if (!string.IsNullOrEmpty(rule.LastTriggeredAt) &&
-                    DateTime.TryParse(rule.LastTriggeredAt, out var lastVn))
+                // TRƯỜNG HỢP A: CHƯA TRONG SỰ CỐ -> KIỂM TRA VỪA CHẠM NGƯỠNG (BƯỚC 1)
+                if (!rule.IsActiveIncident)
                 {
-                    var minCooldown = cType == "TDS_GT" ? 300 : 30;
-                    var cooldown = Math.Max(minCooldown, (rule.DurationSeconds ?? 0) > 0 ? rule.DurationSeconds!.Value : 45);
-                    if ((nowVn - lastVn).TotalSeconds >= 0 && (nowVn - lastVn).TotalSeconds < cooldown)
+                    if (isViolating)
                     {
-                        continue;
+                        if (rule.RunOnce)
+                        {
+                            // BƯỚC 4: Chế độ chạy 1 lần rồi tự tắt công tắc quy tắc
+                            rule.IsEnabled = false;
+                            rule.IsActiveIncident = false;
+                            rule.ActiveStateText = $"Đã báo 1 lần lúc {nowVn:HH:mm} & tự tắt";
+                            firstTriggers.Add((rule, detail, true));
+                        }
+                        else
+                        {
+                            // BƯỚC 1: Chốt cờ Đang xử lý (chống spam), báo 1 lần & bật thiết bị
+                            rule.IsActiveIncident = true;
+                            rule.IncidentStartedVn = nowVn;
+                            rule.LastPulseVn = nowVn;
+                            rule.EscalatedSent = false;
+                            rule.ActiveStateText = rule.TargetId.Equals("none", StringComparison.OrdinalIgnoreCase)
+                                ? $"Đang vượt mức ({curVal}) · Đã báo 1 lần"
+                                : $"Đang xử lý: Bật {rule.TargetName} ({curVal})";
+                            firstTriggers.Add((rule, detail, false));
+                        }
+                    }
+                    else if (string.IsNullOrEmpty(rule.ActiveStateText))
+                    {
+                        rule.ActiveStateText = "Đang canh ngưỡng tự động";
                     }
                 }
+                // TRƯỜNG HỢP B: ĐANG TRONG QUÁ TRÌNH XỬ LÝ SỰ CỐ (BƯỚC 2 & BƯỚC 3)
+                else
+                {
+                    if (isSafeRecovered)
+                    {
+                        // BƯỚC 3: Đã hạ về vùng an toàn Hysteresis -> Tự tắt thiết bị & Mở khóa canh tiếp
+                        rule.IsActiveIncident = false;
+                        rule.IncidentStartedVn = null;
+                        rule.LastPulseVn = null;
+                        rule.EscalatedSent = false;
+                        rule.ActiveStateText = $"Đã hạ an toàn ({curVal}) lúc {nowVn:HH:mm}";
+                        recoveries.Add((rule, curVal));
+                    }
+                    else
+                    {
+                        // BƯỚC 2: Vẫn chưa hạ hẳn -> KHÔNG spam thông báo, duy trì nhịp làm mát an toàn
+                        if (!rule.EscalatedSent)
+                        {
+                            rule.ActiveStateText = rule.TargetId.Equals("none", StringComparison.OrdinalIgnoreCase)
+                                ? $"Đang vượt mức ({curVal}) · Chờ hạ an toàn"
+                                : $"Đang xử lý bằng {rule.TargetName} ({curVal})";
+                        }
 
-                toTrigger.Add((rule, detail));
+                        // Duy trì nhịp phun/bơm an toàn (ví dụ phun 30s, nghỉ 60s cho hơi mát lan tỏa rồi phun tiếp nếu vẫn vượt ngưỡng)
+                        int dur = rule.DurationSeconds ?? 30;
+                        if (isViolating && dur > 0 && !rule.TargetId.Equals("none", StringComparison.OrdinalIgnoreCase))
+                        {
+                            var restSec = cType == "TDS_GT" ? 240 : 60;
+                            var cycleSec = dur + restSec;
+                            var lastP = rule.LastPulseVn ?? rule.IncidentStartedVn ?? nowVn;
+                            if ((nowVn - lastP).TotalSeconds >= cycleSec)
+                            {
+                                rule.LastPulseVn = nowVn;
+                                repeatPulses.Add((rule, detail));
+                            }
+                        }
+
+                        // BƯỚC 2B: Sau 5 phút tự xử lý mà vẫn vượt ngưỡng -> Bắn đúng 1 tin nhắc khẩn kiểm tra thực tế
+                        if (isViolating && !rule.EscalatedSent && rule.IncidentStartedVn.HasValue &&
+                            (nowVn - rule.IncidentStartedVn.Value).TotalMinutes >= 5.0)
+                        {
+                            rule.EscalatedSent = true;
+                            rule.ActiveStateText = $"⚠️ Quá 5 phút vẫn {curVal} — cần kiểm tra!";
+                            escalations.Add((rule, curVal));
+                        }
+                    }
+                }
             }
         }
 
-        foreach (var item in toTrigger)
+        // Thực thi Bước 1 (Báo 1 lần + Bật thiết bị)
+        foreach (var (rule, detail, runOnce) in firstTriggers)
         {
-            TriggerAutomationRule(item.rule, $"Tự động: {item.rule.Name}", item.detail, fromSensor: true);
+            TriggerAutomationRule(rule, $"Tự động: {rule.Name}", detail, sendAlertNow: true, forcePulseOff: runOnce);
         }
 
-        foreach (var r in toRelease)
+        // Thực thi Bước 2A (Nhịp làm mát tiếp theo — KHÔNG gửi lặp thông báo)
+        foreach (var (rule, detail) in repeatPulses)
         {
-            if (StationActuators.TryGetValue(stationId, out var acts))
+            TriggerAutomationRule(rule, $"Nhịp duy trì: {rule.Name}", detail, sendAlertNow: false, forcePulseOff: false);
+        }
+
+        // Thực thi Bước 2B (Nhắc khẩn sau 5 phút nếu thiết bị chưa kéo giảm được nhiệt/ẩm)
+        foreach (var (rule, curVal) in escalations)
+        {
+            if (rule.NotifyAlert && stationDev != null)
             {
-                var act = acts.FirstOrDefault(a => a.Id.Equals(r.TargetId, StringComparison.OrdinalIgnoreCase));
-                if (act != null && act.State && act.Mode == "AUTO")
+                var stName = stationDev.Name;
+                var actionPart = rule.TargetId.Equals("none", StringComparison.OrdinalIgnoreCase)
+                    ? "chỉ số chưa giảm"
+                    : $"đã bật {rule.TargetName} 5 phút nhưng chỉ số vẫn ở mức {curVal}";
+                AddAlert(new AlertItem
                 {
-                    UpdateActuator(stationId, r.TargetId, false, "AUTO", r.TargetLevel ?? 1, $"Đã về dưới ngưỡng ({r.Name})");
-                }
+                    DeviceId = stationDev.Id,
+                    StationId = stationDev.StationId ?? stationId,
+                    Level = "DANGER",
+                    Type = $"AUTO_{rule.Id}",
+                    Message = $"⚠️ Cảnh báo kéo dài ({stName}): {actionPart} (ngưỡng {rule.ThresholdValue:0.#}). Vui lòng kiểm tra nguồn nước / thiết bị thực tế!",
+                    IsResolved = false,
+                    CreatedAt = TimeHelper.VnNowStr
+                });
+            }
+        }
+
+        // Thực thi Bước 3 (Hạ về vùng an toàn -> Tự tắt thiết bị, đóng cảnh báo & báo Push đã ổn định)
+        foreach (var (rule, curVal) in recoveries)
+        {
+            StopRuleOutputAndResolve(rule, $"Đã hạ an toàn về {curVal} ({rule.Name})");
+            if (rule.NotifyAlert && stationDev != null)
+            {
+                var stName = stationDev.Name;
+                var offText = rule.TargetId.Equals("none", StringComparison.OrdinalIgnoreCase)
+                    ? "Đã trở lại ngưỡng an toàn"
+                    : $"Đã tự động TẮT {rule.TargetName}";
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        using var scope = _scopeFactory.CreateScope();
+                        var push = scope.ServiceProvider.GetService<PushService>();
+                        if (push != null && push.IsConfigured)
+                        {
+                            await push.SendToAllAsync(
+                                $"✅ {stName}: Đã ổn định ({curVal})",
+                                $"{offText} và tiếp tục canh gác tự động.",
+                                "INFO",
+                                stationDev.StationId ?? stationDev.Id);
+                        }
+                    }
+                    catch { }
+                });
             }
         }
     }
