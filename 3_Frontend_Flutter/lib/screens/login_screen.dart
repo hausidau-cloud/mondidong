@@ -79,7 +79,9 @@ class _LoginScreenState extends State<LoginScreen> {
       await sp.setString('saved_biometric_password', _pass.text);
       await sp.setBool('biometric_enabled', true);
     } catch (e) {
-      if (mounted) setState(() => _err = e.toString());
+      if (mounted) {
+        setState(() => _err = e.toString().replaceFirst('ApiException: ', '').replaceFirst('Exception: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -164,6 +166,7 @@ class _LoginScreenState extends State<LoginScreen> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDState) => AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
           backgroundColor: AppColors.surface,
           title: Row(
@@ -183,17 +186,18 @@ class _LoginScreenState extends State<LoginScreen> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Text('Đăng ký nhân viên', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                    Text('Xác thực OTP qua số điện thoại', style: TextStyle(fontSize: 12, color: AppColors.muted)),
+                    Text('Xác thực OTP qua Gmail hoặc SĐT', style: TextStyle(fontSize: 12, color: AppColors.muted)),
                   ],
                 ),
               ),
             ],
           ),
           content: SingleChildScrollView(
-            child: SizedBox(
-              width: 380,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
               child: Form(
                 key: formKey,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -447,6 +451,7 @@ class _LoginScreenState extends State<LoginScreen> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDState) => AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
           backgroundColor: AppColors.surface,
           title: Row(
@@ -473,10 +478,11 @@ class _LoginScreenState extends State<LoginScreen> {
             ],
           ),
           content: SingleChildScrollView(
-            child: SizedBox(
-              width: 380,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 380),
               child: Form(
                 key: formKey,
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -784,21 +790,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 ),
                 const SizedBox(height: 8),
                 Wrap(spacing: 8, runSpacing: 6, children: [
-                  for (final u in [
-                    'https://mondidong.onrender.com',
-                    'http://localhost:5000',
-                    'http://192.168.110.61:5000',
-                  ])
-                    ActionChip(
-                      label: Text(u.replaceFirst('https://', '').replaceFirst('http://', ''), style: const TextStyle(fontSize: 12)),
-                      onPressed: () => setState(() => _server.text = u),
-                    ),
+                  ActionChip(
+                    label: const Text('Cloud Render (Chính thức)', style: TextStyle(fontSize: 12)),
+                    onPressed: () => setState(() => _server.text = 'https://mondidong.onrender.com'),
+                  ),
+                  ActionChip(
+                    label: const Text('Localhost (10.0.2.2:5000)', style: TextStyle(fontSize: 12)),
+                    onPressed: () => setState(() => _server.text = 'http://10.0.2.2:5000'),
+                  ),
                 ]),
-                const SizedBox(height: 6),
-                const Text(
-                  'Máy ảo Android dùng 10.0.2.2 · Điện thoại thật dùng IP LAN của máy chạy server (xem bằng ipconfig).',
-                  style: TextStyle(fontSize: 11.5, color: AppColors.muted),
-                ),
               ]),
             ),
           ),
@@ -939,7 +939,7 @@ class _Hero extends StatelessWidget {
             const SizedBox(
               width: 520,
               child: Text(
-                'Raspberry Pi Pico 2 W + SHT30 + DS18B20. Tính điểm sương, tự động bật quạt/bơm/còi qua relay, hiển thị trên OLED và lưu lịch sử vào MySQL.',
+                'Hệ thống đa trạm Raspberry Pi Pico 2 W & ESP32. Giám sát nhiệt ẩm, độ sạch nước TDS, định vị vệ tinh GPS NEO-6M, điều khiển tự động khép kín và cảnh báo Push FCM.',
                 style: TextStyle(color: AppColors.text2, fontSize: 15, height: 1.5),
               ),
             ),
@@ -947,11 +947,11 @@ class _Hero extends StatelessWidget {
             SizedBox(
               width: 620,
               child: Row(children: [
-                scenario(Icons.dns_rounded, AppColors.air, 'Phòng Lab / Tủ điện', 'Quá nhiệt, đọng sương'),
+                scenario(Icons.dns_rounded, AppColors.air, 'Vi khí hậu & Sương', 'SHT30 · DHT11 · Điểm sương'),
                 const SizedBox(width: 12),
-                scenario(Icons.water_drop_rounded, AppColors.dew, 'Môi trường Nước & Đất', 'DS18B20 + Độ ẩm đất + pH'),
+                scenario(Icons.water_drop_rounded, AppColors.dew, 'Chất lượng Nước', 'DS18B20 · Độ sạch TDS (ppm)'),
                 const SizedBox(width: 12),
-                scenario(Icons.sensors_rounded, AppColors.hum, 'Không khí & Quang trở', 'SHT30 + Quang trở LDR'),
+                scenario(Icons.satellite_alt_rounded, AppColors.hum, 'Định vị & Giọng nói', 'GPS NEO-6M · Voice AI · FCM'),
               ]),
             ),
           ]),

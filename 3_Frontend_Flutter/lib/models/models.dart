@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-// Cac model du lieu tra ve tu API PHP/MySQL
+// Cac model du lieu tra ve tu Backend ASP.NET Core (.NET 9) & MySQL Cloud
 
 double? toDbl(dynamic v) {
   if (v == null) return null;
@@ -376,11 +376,12 @@ class Station {
 
   /// Kiem tra thiet bi co phai la ESP32 (chi dung 1 cam bien DHT11 + LED) hay khong
   bool get isEsp32 =>
-      (deviceCode ?? code).toUpperCase().contains('ESP32') ||
-      (firmware ?? '').toLowerCase().contains('esp32') ||
-      name.toUpperCase().contains('ESP32') ||
-      (deviceName ?? '').toUpperCase().contains('ESP32') ||
-      (description ?? '').toUpperCase().contains('ESP32');
+      (deviceCode ?? code).toUpperCase().contains('ESP') ||
+      (firmware ?? '').toLowerCase().contains('esp') ||
+      name.toUpperCase().contains('ESP') ||
+      name.replaceAll(' ', '').toUpperCase() == 'TRAM2' ||
+      (deviceName ?? '').toUpperCase().contains('ESP') ||
+      (description ?? '').toUpperCase().contains('ESP');
 }
 
 class Series {
@@ -425,6 +426,7 @@ class Reading {
   final DateTime? at;
   final double? airTemp, airHum, dewPoint, probeTemp, picoTemp;
   final int lightPct;
+  final int? tds;
   final bool relay;
   final String status;
   final int? rssi;
@@ -437,6 +439,7 @@ class Reading {
     this.probeTemp,
     this.picoTemp,
     this.lightPct = 0,
+    this.tds,
     required this.relay,
     required this.status,
     this.rssi,
@@ -451,6 +454,7 @@ class Reading {
         probeTemp: toDbl(j['probe_temp']),
         picoTemp: toDbl(j['pico_temp']),
         lightPct: toInt(j['light_pct']),
+        tds: j['tds'] == null ? null : toInt(j['tds']),
         relay: toBool(j['relay_state']),
         status: (j['status'] ?? 'OK').toString(),
         rssi: j['rssi'] == null ? null : toInt(j['rssi']),

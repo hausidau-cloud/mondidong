@@ -248,7 +248,9 @@ public class AiController : ControllerBase
         // Dự báo xu hướng vi khí hậu 1 giờ tới dựa trên mô hình hồi quy tuyến tính cục bộ
         double predictedTemp = Math.Round(currentTemp + (recentReadings.Count > 1 ? 0.2 : 0.0), 1);
         double predictedHum = Math.Round(currentHum - (recentReadings.Count > 1 ? 0.5 : 0.0), 1);
-        string forecast1h = $"Dự kiến 60 phút tới nhiệt độ dao động quanh {predictedTemp - 0.5:F1}°C - {predictedTemp + 0.5:F1}°C, độ ẩm {predictedHum - 2:F0}% - {predictedHum + 2:F0}%. Hệ thống vi xử lý ESP32 và cảm biến ổn định.";
+        bool isEsp = (dev?.DeviceCode ?? "").Contains("ESP", StringComparison.OrdinalIgnoreCase);
+        string boardLabel = isEsp ? "ESP32 NodeMCU" : "Raspberry Pi Pico 2 W";
+        string forecast1h = $"Dự kiến 60 phút tới nhiệt độ dao động quanh {predictedTemp - 0.5:F1}°C - {predictedTemp + 0.5:F1}°C, độ ẩm {predictedHum - 2:F0}% - {predictedHum + 2:F0}%. Hệ thống vi xử lý {boardLabel} và các kênh cảm biến hoạt động ổn định.";
 
         return Ok(new
         {
@@ -459,16 +461,18 @@ public class AiController : ControllerBase
             .Take(30)
             .ToList();
 
+        bool isEspDev = (dev?.DeviceCode ?? "").Contains("ESP", StringComparison.OrdinalIgnoreCase);
+        string sensorName = isEspDev ? "DHT11" : "SHT30 & DS18B20";
         string status = "HEALTHY";
         string severity = "NORMAL";
-        string diagnosticMessage = "Cảm biến DHT11 hoạt động tốt, độ nhạy cao và tín hiệu đo ổn định.";
+        string diagnosticMessage = $"Hệ thống cảm biến {sensorName} hoạt động tốt, độ nhạy cao và tín hiệu đo ổn định.";
         double signalScore = 98.0;
 
-        if (dev == null || (dev.AirTemp == null && dev.AirHum == null))
+        if (dev == null || (dev.AirTemp == null && dev.AirHum == null && dev.ProbeTemp == null))
         {
             status = "DISCONNECTED";
             severity = "DANGER";
-            diagnosticMessage = "Chưa phát hiện tín hiệu cảm biến. Vui lòng kiểm tra cáp cắm chân GPIO 4 và nguồn 5V cho DHT11.";
+            diagnosticMessage = $"Chưa phát hiện tín hiệu cảm biến {sensorName}. Vui lòng kiểm tra dây nguồn và kết nối của mạch.";
             signalScore = 15.0;
         }
         else if (list.Count >= 8)

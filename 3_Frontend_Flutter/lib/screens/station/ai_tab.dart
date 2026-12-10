@@ -236,11 +236,14 @@ class _AiTabState extends State<AiTab> {
             children: [
               const Icon(Icons.psychology_rounded, color: AppColors.primary, size: 24),
               const SizedBox(width: 8),
-              const Text(
-                'Chỉ số Sức khỏe Trạm IoT (AI Health)',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppColors.text),
+              const Expanded(
+                child: Text(
+                  'Chỉ số Sức khỏe Trạm IoT (AI Health)',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: AppColors.text),
+                ),
               ),
-              const Spacer(),
               IconButton(
                 icon: const Icon(Icons.sync_rounded, size: 20, color: AppColors.text2),
                 tooltip: 'Phân tích lại',
@@ -302,7 +305,7 @@ class _AiTabState extends State<AiTab> {
                     const SizedBox(height: 8),
                     Text(
                       d.isOnline
-                          ? 'Mạch ESP32 hoạt động ổn định, tín hiệu Wi-Fi ${d.wifiQuality.toLowerCase()}.'
+                          ? '${widget.station.isEsp32 ? "Mạch ESP32" : "Mạch Raspberry Pi Pico 2 W"} hoạt động ổn định, tín hiệu Wi-Fi ${d.wifiQuality.toLowerCase()}.'
                           : 'Trạm đang ngắt kết nối với máy chủ Render Cloud.',
                       style: const TextStyle(fontSize: 13, color: AppColors.text2, height: 1.3),
                     ),
@@ -336,11 +339,15 @@ class _AiTabState extends State<AiTab> {
             children: [
               const Icon(Icons.water_drop_rounded, color: Colors.cyan, size: 22),
               const SizedBox(width: 8),
-              const Text(
-                'Dự báo Nguy cơ Đọng sương Vi mạch',
-                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.text),
+              const Expanded(
+                child: Text(
+                  'Dự báo Nguy cơ Đọng sương Vi mạch',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.text),
+                ),
               ),
-              const Spacer(),
+              const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
@@ -385,7 +392,7 @@ class _AiTabState extends State<AiTab> {
           const SizedBox(height: 12),
           Text(
             isDanger
-                ? '⚠️ BÁO ĐỘNG: Chênh lệch nhiệt độ và điểm đọng sương dưới 2.0°C! Hơi ẩm đang ngưng tụ thành hạt nước bám trên mạch in, gây chập rơ-le hoặc hỏng cảm biến DHT11.'
+                ? '⚠️ BÁO ĐỘNG: Chênh lệch nhiệt độ và điểm đọng sương dưới 2.0°C! Hơi ẩm đang ngưng tụ trên mạch in, có nguy cơ gây ẩm chập rơ-le hoặc sai lệch cảm biến ${widget.station.isEsp32 ? "DHT11" : "SHT30"}.'
                 : 'Khoảng cách an toàn biên độ sương là ${margin.toStringAsFixed(1)}°C. Không khí thông thoáng, môi trường cách ly hơi ẩm hiệu quả.',
             style: TextStyle(
               fontSize: 12.5,

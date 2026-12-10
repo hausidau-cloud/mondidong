@@ -67,12 +67,15 @@ class _ConfigTabState extends State<ConfigTab> with AutomaticKeepAliveClientMixi
     if (!_form.currentState!.validate()) return;
     setState(() => _busy = true);
     try {
+      final isEsp = widget.station.isEsp32;
+      const espKeys = {'air_temp_max', 'air_hum_max', 'dew_margin', 'hysteresis', 'offline_after', 'offset_air'};
+      final activeKeys = isEsp ? _keys.where(espKeys.contains) : _keys;
       final payload = <String, dynamic>{};
-      for (final k in _keys) {
+      for (final k in activeKeys) {
         final text = _c[k]!.text.trim().replaceAll(',', '.');
         final numVal = double.tryParse(text);
         if (numVal != null) {
-          payload[k] = (k == 'offline_after') ? numVal.toInt() : numVal;
+          payload[k] = (k == 'offline_after' || k == 'tds_max') ? numVal.round() : numVal;
         }
       }
       await Session.I.saveThresholds(widget.station.id, payload);
@@ -96,12 +99,13 @@ class _ConfigTabState extends State<ConfigTab> with AutomaticKeepAliveClientMixi
     Widget field(String k, String label, String unit, {String? hint, bool integer = false}) => TextFormField(
           controller: _c[k],
           enabled: !_busy,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+          keyboardType: TextInputType.numberWithOptions(decimal: !integer, signed: k.startsWith('offset')),
           onChanged: (_) => _dirty = true,
           validator: (v) {
             final x = double.tryParse((v ?? '').trim().replaceAll(',', '.'));
-            if (x == null) return 'Nhập số';
-            if (k == 'air_hum_max' && (x < 0 || x > 100)) return '0–100%';
+            if (x == null) return 'Vui lòng nhập số hợp lệ';
+            if (integer && x <= 0) return 'Phải lớn hơn 0';
+            if (k == 'air_hum_max' && (x < 0 || x > 100)) return 'Nhập trong khoảng 0–100%';
             if (k.startsWith('offset') && x.abs() > 10) return 'Trong khoảng ±10';
             if (k == 'probe_temp_max') {
               final mn = double.tryParse(_c['probe_temp_min']!.text.replaceAll(',', '.'));
@@ -122,6 +126,7 @@ class _ConfigTabState extends State<ConfigTab> with AutomaticKeepAliveClientMixi
     return TabBody(children: [
       Form(
         key: _form,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           SectionCard(
             title: 'Ngưỡng cảnh báo',
@@ -177,9 +182,10 @@ class _ConfigTabState extends State<ConfigTab> with AutomaticKeepAliveClientMixi
 
   String _serverBase() {
     final host = Uri.parse(Session.I.baseUrl);
+    final scheme = host.scheme.isNotEmpty ? host.scheme : 'https';
     final h = (host.host == 'localhost' || host.host == '127.0.0.1' || host.host == '10.0.2.2') ? 'IP_MAY_TINH' : host.host;
     final port = host.hasPort ? ':${host.port}' : '';
-    return 'http://$h$port';
+    return '$scheme://$h$port';
   }
 
   String _snippet(Station s, String apiKey) => '''WIFI_SSID   = "Ten_WiFi"
@@ -220,7 +226,10 @@ API_KEY     = "$apiKey"''';
         title: const Text('Nội dung config.py'),
         content: SingleChildScrollView(
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('Mở 4 file lên Pico bằng Thonny. Dán nội dung này vào config.py:', style: TextStyle(fontSize: 12.5, color: AppColors.text2)),
+            Text(
+              'Mở Thonny kết nối mạch ${s.isEsp32 ? "ESP32" : "Pico 2 W"} và dán nội dung này vào file config.py:',
+              style: const TextStyle(fontSize: 12.5, color: AppColors.text2),
+            ),
             const SizedBox(height: 10),
             Container(
               padding: const EdgeInsets.all(12),
@@ -384,7 +393,7 @@ API_KEY     = "$apiKey"''';
         );
     final locked = (s.ipLock ?? 'exact') == 'exact';
     return SectionCard(
-      title: 'Thông tin trạm & nạp Pico 2 W',
+      title: s.isEsp32 ? 'Thông tin trạm & cấu hình ESP32' : 'Thông tin trạm & cấu hình Pico 2 W',
       subtitle: s.description,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         row('Mã trạm', s.code),

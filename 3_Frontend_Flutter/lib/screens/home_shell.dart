@@ -250,7 +250,7 @@ class _HomeShellState extends State<HomeShell> {
 
     final body = IndexedStack(index: _tab, children: pages);
 
-    final voiceFab = _tab <= 1
+    final voiceFab = _tab == 0
         ? FloatingActionButton.extended(
             heroTag: 'home_shell_voice_fab',
             backgroundColor: AppColors.primary,

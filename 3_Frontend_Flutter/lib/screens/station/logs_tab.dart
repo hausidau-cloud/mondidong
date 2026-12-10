@@ -116,26 +116,30 @@ class _LogsTabState extends State<LogsTab> with AutomaticKeepAliveClientMixin {
       child: Column(children: [
         for (var i = 0; i < logs.length; i++) ...[
           if (i > 0) const Divider(),
-          ListTile(
-            leading: Container(
-              width: 38,
-              height: 38,
-              decoration: BoxDecoration(
-                color: (logs[i].action == 'ON' ? (isEsp ? const Color(0xFFFACC15) : AppColors.ok) : AppColors.off).withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(10),
+          Builder(builder: (_) {
+            final actStr = logs[i].action.toUpperCase();
+            final isOn = actStr == 'ON' || actStr.endsWith('_ON');
+            return ListTile(
+              leading: Container(
+                width: 38,
+                height: 38,
+                decoration: BoxDecoration(
+                  color: (isOn ? (isEsp ? const Color(0xFFFACC15) : AppColors.ok) : AppColors.off).withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  isEsp ? Icons.lightbulb_rounded : (isOn ? Icons.power_settings_new_rounded : Icons.power_off_rounded),
+                  color: isOn ? (isEsp ? const Color(0xFFFACC15) : AppColors.ok) : AppColors.muted,
+                  size: 20,
+                ),
               ),
-              child: Icon(
-                isEsp ? Icons.lightbulb_rounded : (logs[i].action == 'ON' ? Icons.power_settings_new_rounded : Icons.power_off_rounded),
-                color: logs[i].action == 'ON' ? (isEsp ? const Color(0xFFFACC15) : AppColors.ok) : AppColors.muted,
-                size: 20,
+              title: Text('${isOn ? 'BẬT' : 'TẮT'} · ${logs[i].reason}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
+              subtitle: Text(
+                '${logs[i].source == 'AUTO' ? 'Tự động' : 'Thủ công'}${logs[i].by != null ? ' · ${logs[i].by}' : ''} · ${ddmmHhmm(logs[i].at)}',
+                style: const TextStyle(fontSize: 12, color: AppColors.muted),
               ),
-            ),
-            title: Text('${logs[i].action == 'ON' ? 'BẬT' : 'TẮT'} · ${logs[i].reason}', style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600)),
-            subtitle: Text(
-              '${logs[i].source == 'AUTO' ? 'Tự động' : 'Thủ công'}${logs[i].by != null ? ' · ${logs[i].by}' : ''} · ${ddmmHhmm(logs[i].at)}',
-              style: const TextStyle(fontSize: 12, color: AppColors.muted),
-            ),
-          ),
+            );
+          }),
         ],
       ]),
     );
@@ -164,9 +168,10 @@ class _LogsTabState extends State<LogsTab> with AutomaticKeepAliveClientMixin {
               DataColumn(label: Text(isEsp ? 'NHIỆT ĐỘ °C' : 'KK °C', style: h), numeric: true),
               DataColumn(label: Text(isEsp ? 'ĐỘ ẨM %' : 'ẨM %', style: h), numeric: true),
               const DataColumn(label: Text('SƯƠNG °C', style: h), numeric: true),
-              if (!isEsp) const DataColumn(label: Text('ĐẦU DÒ °C', style: h), numeric: true),
+              if (!isEsp) const DataColumn(label: Text('NƯỚC °C', style: h), numeric: true),
+              if (!isEsp) const DataColumn(label: Text('TDS (PPM)', style: h), numeric: true),
               if (!isEsp) const DataColumn(label: Text('PICO °C', style: h), numeric: true),
-              if (!isEsp) const DataColumn(label: Text('QUANG TRỞ', style: h), numeric: true),
+              if (!isEsp) const DataColumn(label: Text('ĐỘ TỐI', style: h), numeric: true),
               DataColumn(label: Text(isEsp ? 'ĐÈN LED' : 'RELAY', style: h)),
               const DataColumn(label: Text('TRẠNG THÁI', style: h)),
             ],
@@ -178,6 +183,7 @@ class _LogsTabState extends State<LogsTab> with AutomaticKeepAliveClientMixin {
                   DataCell(Text(fmt(x.airHum), style: c.copyWith(color: AppColors.hum))),
                   DataCell(Text(fmt(x.dewPoint), style: c.copyWith(color: AppColors.dew))),
                   if (!isEsp) DataCell(Text(fmt(x.probeTemp), style: c.copyWith(color: AppColors.probe, fontWeight: FontWeight.w700))),
+                  if (!isEsp) DataCell(Text(x.tds != null ? '${x.tds}' : '—', style: c.copyWith(color: const Color(0xFF22D3EE), fontWeight: FontWeight.w700))),
                   if (!isEsp) DataCell(Text(fmt(x.picoTemp), style: c.copyWith(color: AppColors.accent))),
                   if (!isEsp) DataCell(Text('${x.lightPct}%', style: c.copyWith(color: const Color(0xFFFACC15)))),
                   DataCell(Text(x.relay ? 'BẬT' : 'TẮT', style: c.copyWith(color: x.relay ? (isEsp ? const Color(0xFFFACC15) : AppColors.ok) : AppColors.muted))),

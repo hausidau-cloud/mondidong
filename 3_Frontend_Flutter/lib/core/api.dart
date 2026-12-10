@@ -67,10 +67,12 @@ class Session extends ChangeNotifier {
       final savedKey = p.getString(_kGeminiKey) ?? dotenv.env['GEMINI_API_KEY'];
       geminiKey = (savedKey != null && savedKey.trim().isNotEmpty) ? savedKey.trim() : defaultGeminiKey;
       if (token != null) {
-        // Kiem tra token con han
+        // Kiem tra token con han tren Backend C#
         try {
-          final j = await get('auth.php?action=me');
-          user = AppUser.fromJson(j['user'] as Map<String, dynamic>);
+          final j = await get('auth/me');
+          if (j['user'] is Map<String, dynamic>) {
+            user = AppUser.fromJson(j['user'] as Map<String, dynamic>);
+          }
         } on ApiException catch (e) {
           if (e.status == 401) await _clear();
         } catch (_) {
@@ -97,12 +99,7 @@ class Session extends ChangeNotifier {
 
   Future<void> login(String server, String username, String password) async {
     baseUrl = normalizeUrl(server);
-    Map<String, dynamic> j;
-    try {
-      j = await post('auth.php?action=login', {'username': username, 'password': password, 'no_session': 1});
-    } catch (_) {
-      j = await post('auth/login', {'username': username, 'password': password});
-    }
+    final j = await post('auth/login', {'username': username, 'password': password});
     token = j['token'] as String?;
     user = AppUser.fromJson(j['user'] as Map<String, dynamic>);
     final p = await SharedPreferences.getInstance();
@@ -335,9 +332,6 @@ class Session extends ChangeNotifier {
   Future<void> logout() async {
     try {
       await FcmService.I.unregisterFromServer();
-    } catch (_) {}
-    try {
-      await post('auth.php?action=logout', {});
     } catch (_) {}
     await _clear();
   }

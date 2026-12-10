@@ -1,5 +1,5 @@
 name: laptrinhdidong
-description: "ThermoGuard - App giám sát nhiệt độ/độ ẩm IoT (Raspberry Pi Pico 2 W + SHT30 + DS18B20) kết nối API PHP/MySQL."
+description: "ThermoGuard - Hệ thống IoT giám sát vi khí hậu, chất lượng nước TDS & định vị GPS (Pico 2 W + ESP32 + ASP.NET Core .NET 9)."
 publish_to: 'none'
 version: 2.0.0+2
 

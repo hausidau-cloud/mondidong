@@ -60,6 +60,7 @@ class _StaffScreenState extends State<StaffScreen> {
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) {
           return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
             backgroundColor: AppColors.surface,
             title: Row(
               children: [
@@ -74,8 +75,8 @@ class _StaffScreenState extends State<StaffScreen> {
                 ),
               ],
             ),
-            content: SizedBox(
-              width: 440,
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,

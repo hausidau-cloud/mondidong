@@ -10,7 +10,6 @@ import '../models/models.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import '../widgets/qr_dialogs.dart';
-import '../widgets/voice_control_dialog.dart';
 import '../widgets/weather_card.dart';
 import 'comparison_screen.dart';
 import 'station/station_screen.dart';
@@ -83,6 +82,7 @@ class _HubScreenState extends State<HubScreen> {
       barrierDismissible: false,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDState) => AlertDialog(
+          insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
           backgroundColor: AppColors.surface,
           title: Row(children: [
@@ -95,8 +95,8 @@ class _HubScreenState extends State<HubScreen> {
             const Expanded(child: Text('Thêm trạm giám sát mới', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800))),
           ]),
           content: SingleChildScrollView(
-            child: SizedBox(
-              width: 440,
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
               child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                 if (err != null)
                   Container(
@@ -299,35 +299,36 @@ class _HubScreenState extends State<HubScreen> {
           slivers: [
             SliverAppBar(
               pinned: true,
-              toolbarHeight: 68,
+              toolbarHeight: 66,
               titleSpacing: hPad,
-              title: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('Xin chào, ${Session.I.user?.fullName ?? ''}', style: const TextStyle(fontSize: 12.5, color: AppColors.muted, fontWeight: FontWeight.w500)),
-                const Text('Tổng quan hệ thống'),
-              ]),
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    'Xin chào, ${Session.I.user?.fullName ?? ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(fontSize: 12, color: AppColors.muted, fontWeight: FontWeight.w500),
+                  ),
+                  const Text(
+                    'Tổng quan hệ thống',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 18.5, fontWeight: FontWeight.w800, letterSpacing: -0.3),
+                  ),
+                ],
+              ),
               actions: [
                 IconButton(
-                  tooltip: 'Điều khiển bằng Giọng nói AI',
-                  icon: Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      gradient: const LinearGradient(colors: [Color(0xFF0284C7), Color(0xFF06B6D4)]),
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(color: const Color(0xFF0284C7).withValues(alpha: 0.35), blurRadius: 6),
-                      ],
-                    ),
-                    child: const Icon(Icons.mic_rounded, color: Colors.white, size: 18),
-                  ),
-                  onPressed: () => showVoiceControlDialog(context, null, onCommandExecuted: _load),
-                ),
-                IconButton(
+                  visualDensity: VisualDensity.compact,
                   tooltip: 'So sánh Đối chiếu Đa trạm',
                   icon: const Icon(Icons.compare_arrows_rounded, color: Color(0xFF38BDF8)),
                   onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ComparisonScreen())),
                 ),
                 if (!Session.I.isAdmin)
                   IconButton(
+                    visualDensity: VisualDensity.compact,
                     tooltip: 'Quét mã QR / Nhập mã vào trạm',
                     icon: const Icon(Icons.qr_code_scanner_rounded, color: AppColors.accent),
                     onPressed: () => JoinStationDialog.show(context, onSuccess: _load),
@@ -336,11 +337,6 @@ class _HubScreenState extends State<HubScreen> {
                 SizedBox(width: hPad - 4),
               ],
             ),
-            if (Session.I.demo)
-              SliverPadding(
-                padding: EdgeInsets.fromLTRB(hPad, 2, hPad, 8),
-                sliver: const SliverToBoxAdapter(child: DemoBanner()),
-              ),
             if (_error != null)
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 8),
@@ -366,7 +362,7 @@ class _HubScreenState extends State<HubScreen> {
                 sliver: SliverToBoxAdapter(child: _filters(list)),
               ),
               _grid(list, width, hPad),
-              const SliverToBoxAdapter(child: SizedBox(height: 28)),
+              const SliverToBoxAdapter(child: SizedBox(height: 84)),
             ],
           ],
         ),
@@ -509,6 +505,22 @@ class _HubScreenState extends State<HubScreen> {
       );
     }
     final cols = math.max(1, ((width - hPad * 2 - (width >= 900 ? 92 : 0)) / 380).floor());
+    if (cols == 1) {
+      return SliverPadding(
+        padding: EdgeInsets.symmetric(horizontal: hPad),
+        sliver: SliverList.separated(
+          itemCount: list.length,
+          separatorBuilder: (_, _) => const SizedBox(height: 14),
+          itemBuilder: (ctx, i) => StationCard(
+            station: list[i],
+            autoHeight: true,
+            onTap: () => _open(list[i]),
+            onShowQr: Session.I.isAdmin ? () => StationQrDialog.show(context, list[i]) : null,
+            onDelete: () => _deleteStation(list[i]),
+          ),
+        ),
+      );
+    }
     return SliverPadding(
       padding: EdgeInsets.symmetric(horizontal: hPad),
       sliver: SliverGrid(
@@ -516,7 +528,7 @@ class _HubScreenState extends State<HubScreen> {
           crossAxisCount: cols,
           mainAxisSpacing: 14,
           crossAxisSpacing: 14,
-          mainAxisExtent: 350,
+          mainAxisExtent: 360,
         ),
         delegate: SliverChildBuilderDelegate(
           (ctx, i) => StationCard(
@@ -584,13 +596,13 @@ class _LiveBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = error ? AppColors.danger : AppColors.ok;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
       decoration: BoxDecoration(color: c.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(99)),
       child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 7, height: 7, decoration: BoxDecoration(color: c, shape: BoxShape.circle, boxShadow: [BoxShadow(color: c, blurRadius: 6)])),
-        const SizedBox(width: 7),
-        Text(error ? 'Mất kết nối' : (updated == null ? 'Trực tiếp' : hhmmss(updated!)),
-            style: TextStyle(color: c, fontSize: 12, fontWeight: FontWeight.w700, fontFeatures: tabular)),
+        Container(width: 6.5, height: 6.5, decoration: BoxDecoration(color: c, shape: BoxShape.circle, boxShadow: [BoxShadow(color: c, blurRadius: 5)])),
+        const SizedBox(width: 5),
+        Text(error ? 'Offline' : (updated == null ? 'Live' : hhmmss(updated!)),
+            style: TextStyle(color: c, fontSize: 11.5, fontWeight: FontWeight.w700, fontFeatures: tabular)),
       ]),
     );
   }
@@ -661,13 +673,16 @@ class _Kpis extends StatelessWidget {
     final online = list.where((s) => s.online).length;
     final relay = list.where((s) => s.relayOn && s.online).length;
     final alerts = list.fold<int>(0, (a, s) => a + s.openAlerts);
-    final probes = list.where((s) => s.probeTemp != null && s.online).toList();
-    final hottest = probes.isEmpty ? null : probes.reduce((a, b) => a.probeTemp! >= b.probeTemp! ? a : b);
+    double? maxTemp;
+    for (final s in list.where((x) => x.online)) {
+      final t = s.probeTemp ?? s.airTemp;
+      if (t != null && (maxTemp == null || t > maxTemp)) maxTemp = t;
+    }
     final items = [
       ('Trạm online', '$online', '/${list.length}', Icons.wifi_rounded, AppColors.ok),
       ('Cảnh báo mở', '$alerts', '', Icons.notifications_active_outlined, alerts > 0 ? AppColors.warn : AppColors.muted),
-      ('Relay đang bật', '$relay', '/${list.length}', Icons.bolt_rounded, AppColors.accent),
-      ('Đầu dò cao nhất', fmt(hottest?.probeTemp), '°C', Icons.thermostat_rounded, AppColors.probe),
+      ('Thiết bị đang bật', '$relay', '/${list.length}', Icons.bolt_rounded, AppColors.accent),
+      ('Nhiệt độ cao nhất', fmt(maxTemp), '°C', Icons.thermostat_rounded, AppColors.probe),
     ];
     return LayoutBuilder(builder: (ctx, c) {
       final cols = c.maxWidth >= 760 ? 4 : 2;
@@ -714,7 +729,15 @@ class StationCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onShowQr;
   final VoidCallback? onDelete;
-  const StationCard({super.key, required this.station, required this.onTap, this.onShowQr, this.onDelete});
+  final bool autoHeight;
+  const StationCard({
+    super.key,
+    required this.station,
+    required this.onTap,
+    this.onShowQr,
+    this.onDelete,
+    this.autoHeight = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -850,7 +873,7 @@ class StationCard extends StatelessWidget {
                     ),
                   ),
                 ],
-                const Spacer(),
+                if (autoHeight) const SizedBox(height: 12) else const Spacer(),
                 const Divider(),
                 const SizedBox(height: 10),
                 Row(children: [
@@ -893,31 +916,6 @@ class StationCard extends StatelessWidget {
           ]),
         ),
       ),
-    );
-  }
-}
-
-/// Nhan bao dang o che do Demo
-class DemoBanner extends StatelessWidget {
-  const DemoBanner({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      decoration: BoxDecoration(
-        color: AppColors.dew.withValues(alpha: 0.1),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.dew.withValues(alpha: 0.3)),
-      ),
-      child: const Row(children: [
-        Icon(Icons.science_outlined, color: AppColors.dew, size: 20),
-        SizedBox(width: 10),
-        Expanded(
-          child: Text('Chế độ Demo — dữ liệu 3 trạm được giả lập ngay trong máy, không cần server/MySQL.',
-              style: TextStyle(fontSize: 12.5, color: AppColors.text2)),
-        ),
-      ]),
     );
   }
 }

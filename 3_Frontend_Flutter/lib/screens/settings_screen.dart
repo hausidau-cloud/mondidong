@@ -151,9 +151,8 @@ class SettingsScreen extends StatelessWidget {
                 child: Column(children: [
                   ListTile(
                     leading: const Icon(Icons.dns_outlined, color: AppColors.accent),
-                    title: const Text('Máy chủ API'),
-                    subtitle: Text(Session.I.demo ? 'Chế độ Demo (không dùng server/MySQL)' : Session.I.baseUrl,
-                        style: const TextStyle(color: AppColors.muted)),
+                    title: const Text('Máy chủ Cloud API'),
+                    subtitle: Text(Session.I.baseUrl, style: const TextStyle(color: AppColors.muted)),
                   ),
                   const Divider(),
                   ListTile(
@@ -185,7 +184,7 @@ class SettingsScreen extends StatelessWidget {
                   const Divider(),
                   ListTile(
                     leading: const Icon(Icons.logout_rounded, color: AppColors.danger),
-                    title: Text(Session.I.demo ? 'Thoát chế độ Demo' : 'Đăng xuất', style: const TextStyle(color: AppColors.danger)),
+                    title: const Text('Đăng xuất', style: TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600)),
                     onTap: () async {
                       final ok = await showDialog<bool>(
                         context: context,
@@ -228,13 +227,16 @@ class SettingsScreen extends StatelessWidget {
               ],
               const SizedBox(height: 16),
               const SectionCard(
-                title: 'Về hệ thống',
+                title: 'Về hệ thống ThermoGuard',
                 child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   _About(Icons.memory_rounded, 'Phần cứng',
-                      'Raspberry Pi Pico 2 W · SHT30 (I²C, nhiệt độ + độ ẩm không khí) · DS18B20 (1-Wire, đầu dò chống nước) · Relay 5V · OLED SSD1306 0.96"'),
-                  _About(Icons.storage_rounded, 'Phần mềm', 'App Flutter · API PHP 8 · CSDL MySQL 8 · Firmware MicroPython'),
-                  _About(Icons.functions_rounded, 'Điểm sương', 'Công thức Magnus: Td = c·γ / (b − γ), γ = ln(RH/100) + b·T/(c+T), b = 17.62, c = 243.12°C'),
-                  _About(Icons.sync_rounded, 'Cập nhật', 'Pico gửi dữ liệu mỗi 5 giây, app tự làm mới mỗi 5 giây'),
+                      'Trạm 1: Raspberry Pi Pico 2 W (SHT30, DS18B20, TDS Meter, GPS NEO-6M, Quang trở MKE-S02, OLED, Relay) · Trạm 2: ESP32 NodeMCU (DHT11, LED)'),
+                  _About(Icons.storage_rounded, 'Nền tảng',
+                      'App Flutter · Backend ASP.NET Core (.NET 9) · MySQL Cloud · MQTT Real-time & Firebase Push FCM'),
+                  _About(Icons.functions_rounded, 'Điểm sương',
+                      'Công thức Magnus-Tetens: Td = c·γ / (b − γ), cảnh báo sớm nguy cơ ngưng tụ hơi ẩm trên bo mạch'),
+                  _About(Icons.auto_mode_rounded, 'Tự động hóa',
+                      'Điều khiển vòng lặp khép kín 4 bước có biên trễ Hysteresis, ra lệnh giọng nói tiếng Việt & cập nhật OTA qua Wi-Fi'),
                 ]),
               ),
             ]),
@@ -251,8 +253,13 @@ class SettingsScreen extends StatelessWidget {
       builder: (c) {
         String? err;
         bool busy = false;
+        bool hide = true;
         return StatefulBuilder(builder: (c, set) {
           Future<void> submit() async {
+            if (oldC.text.isEmpty) {
+              set(() => err = 'Vui lòng nhập mật khẩu hiện tại');
+              return;
+            }
             if (newC.text.length < 6) {
               set(() => err = 'Mật khẩu mới tối thiểu 6 ký tự');
               return;
@@ -269,29 +276,62 @@ class SettingsScreen extends StatelessWidget {
               await Session.I.changePassword(oldC.text, newC.text);
               if (c.mounted) {
                 Navigator.pop(c);
-                toast(context, 'Đã đổi mật khẩu');
+                toast(context, 'Đã đổi mật khẩu thành công');
               }
             } catch (e) {
               set(() {
                 busy = false;
-                err = e.toString();
+                err = e.toString().replaceFirst('ApiException: ', '').replaceFirst('Exception: ', '');
               });
             }
           }
 
           return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
             backgroundColor: AppColors.surface,
             title: const Text('Đổi mật khẩu'),
-            content: SizedBox(
-              width: 360,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
-                TextField(controller: oldC, obscureText: true, decoration: const InputDecoration(labelText: 'Mật khẩu hiện tại')),
-                const SizedBox(height: 12),
-                TextField(controller: newC, obscureText: true, decoration: const InputDecoration(labelText: 'Mật khẩu mới')),
-                const SizedBox(height: 12),
-                TextField(controller: new2C, obscureText: true, decoration: const InputDecoration(labelText: 'Nhập lại mật khẩu mới')),
-                if (err != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(err!, style: const TextStyle(color: AppColors.danger))),
-              ]),
+            content: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  TextField(
+                    controller: oldC,
+                    obscureText: hide,
+                    decoration: InputDecoration(
+                      labelText: 'Mật khẩu hiện tại',
+                      prefixIcon: const Icon(Icons.lock_outline_rounded),
+                      suffixIcon: IconButton(
+                        icon: Icon(hide ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                        onPressed: () => set(() => hide = !hide),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: newC,
+                    obscureText: hide,
+                    decoration: const InputDecoration(
+                      labelText: 'Mật khẩu mới (tối thiểu 6 ký tự)',
+                      prefixIcon: Icon(Icons.lock_reset_rounded),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: new2C,
+                    obscureText: hide,
+                    onSubmitted: (_) => submit(),
+                    decoration: const InputDecoration(
+                      labelText: 'Nhập lại mật khẩu mới',
+                      prefixIcon: Icon(Icons.check_circle_outline_rounded),
+                    ),
+                  ),
+                  if (err != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: Text(err!, style: const TextStyle(color: AppColors.danger, fontSize: 12.5)),
+                    ),
+                ]),
+              ),
             ),
             actions: [
               TextButton(onPressed: busy ? null : () => Navigator.pop(c), child: const Text('Huỷ')),
@@ -344,11 +384,13 @@ class SettingsScreen extends StatelessWidget {
           }
 
           return AlertDialog(
+            insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
             backgroundColor: AppColors.surface,
             title: const Text('Cài đặt Email nhận cảnh báo'),
-            content: SizedBox(
-              width: 360,
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
+            content: SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 360),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
                 const Text(
                   'Hệ thống sẽ tự động gửi email thông báo khẩn cấp tới địa chỉ này khi nhiệt độ hoặc độ ẩm vượt ngưỡng an toàn.',
                   style: TextStyle(fontSize: 13, color: AppColors.text2),
@@ -368,7 +410,8 @@ class SettingsScreen extends StatelessWidget {
                     padding: const EdgeInsets.only(top: 10),
                     child: Text(err!, style: const TextStyle(color: AppColors.danger, fontSize: 12.5)),
                   ),
-              ]),
+                ]),
+              ),
             ),
             actions: [
               TextButton(onPressed: busy ? null : () => Navigator.pop(c), child: const Text('Huỷ')),
