@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
 using ThermoGuard.Api.Models;
@@ -17,11 +18,74 @@ public class ReportsController : ControllerBase
         _store = store;
     }
 
+    private static DateTime? ParseRecordDate(string? s)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        var clean = s.Trim();
+        if (DateTime.TryParseExact(clean, new[] {
+                "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-ddTHH:mm:ss", "yyyy-MM-ddTHH:mm",
+                "yyyy-MM-dd", "dd/MM/yyyy HH:mm:ss", "dd/MM/yyyy HH:mm", "dd/MM/yyyy"
+            },
+            CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt))
+            return dt;
+        if (DateTime.TryParse(clean, CultureInfo.InvariantCulture, DateTimeStyles.None, out var dt2))
+            return dt2;
+        return null;
+    }
+
+    private static (DateTime? start, DateTime? end) ParseFilterBounds(string? from, string? to)
+    {
+        DateTime? fromDt = null;
+        DateTime? toDt = null;
+
+        if (!string.IsNullOrWhiteSpace(from))
+        {
+            var fClean = from.Trim();
+            var parsed = ParseRecordDate(fClean);
+            if (parsed.HasValue)
+            {
+                fromDt = fClean.Length <= 10 ? parsed.Value.Date : parsed.Value;
+            }
+        }
+
+        if (!string.IsNullOrWhiteSpace(to))
+        {
+            var tClean = to.Trim();
+            var parsed = ParseRecordDate(tClean);
+            if (parsed.HasValue)
+            {
+                if (tClean.Length <= 10)
+                    toDt = parsed.Value.Date.AddDays(1).AddSeconds(-1);
+                else if (tClean.Length <= 16) // yyyy-MM-dd HH:mm
+                    toDt = parsed.Value.AddSeconds(59);
+                else
+                    toDt = parsed.Value;
+            }
+        }
+
+        return (fromDt, toDt);
+    }
+
+    private static List<T> FilterByDateRange<T>(IEnumerable<T> source, Func<T, string?> getTime, string? from, string? to)
+    {
+        var (fromDt, toDt) = ParseFilterBounds(from, to);
+        if (!fromDt.HasValue && !toDt.HasValue) return source.ToList();
+
+        return source.Where(item =>
+        {
+            var dt = ParseRecordDate(getTime(item));
+            if (!dt.HasValue) return false;
+            if (fromDt.HasValue && dt.Value < fromDt.Value) return false;
+            if (toDt.HasValue && dt.Value > toDt.Value) return false;
+            return true;
+        }).ToList();
+    }
+
     /// <summary>
     /// GET /api/reports/station/{stationId}: Báo cáo kiểm định và thống kê số liệu phục vụ đồ án
     /// </summary>
     [HttpGet("station/{stationId}")]
-    public IActionResult GetStationReport(int stationId)
+    public IActionResult GetStationReport(int stationId, [FromQuery] string? from = null, [FromQuery] string? to = null)
     {
         var st = _store.GetStation(stationId);
         var dev = _store.Devices.FirstOrDefault(d => d.StationId == stationId)
@@ -36,17 +100,11 @@ public class ReportsController : ControllerBase
         var stationName = st?.Name ?? dev?.Name ?? $"Trạm #{stationId}";
         var location = st?.Location ?? dev?.Location ?? "Chưa xác định";
 
-        var readings = _store.Readings
-            .Where(r => r.DeviceId == devId)
-            .ToList();
+        var readings = FilterByDateRange(_store.Readings.Where(r => r.DeviceId == devId), r => r.RecordedAt, from, to);
 
-        var alerts = _store.Alerts
-            .Where(a => a.StationId == stationId || a.DeviceId == devId)
-            .ToList();
+        var alerts = FilterByDateRange(_store.Alerts.Where(a => a.StationId == stationId || a.DeviceId == devId), a => a.CreatedAt, from, to);
 
-        var relayLogs = _store.RelayLogs
-            .Where(l => l.StationId == stationId || l.DeviceId == devId)
-            .ToList();
+        var relayLogs = FilterByDateRange(_store.RelayLogs.Where(l => l.StationId == stationId || l.DeviceId == devId), l => l.CreatedAt, from, to);
 
         // Thống kê nhiệt độ & độ ẩm
         double? minTemp = null, maxTemp = null, avgTemp = null;
@@ -109,42 +167,54 @@ public class ReportsController : ControllerBase
     }
 
     /// <summary>
-    /// GET /api/reports/station/{stationId}/csv: Xuất toàn bộ dữ liệu đo ra file CSV kèm UTF-8 BOM cho Excel
+    /// GET /api/reports/station/{stationId}/csv: Xuất dữ liệu đo ra file CSV (hỗ trợ lọc từ ngày -> đến ngày) kèm UTF-8 BOM cho Excel
     /// </summary>
     [HttpGet("station/{stationId}/csv")]
-    public IActionResult ExportCsv(int stationId)
+    public IActionResult ExportCsv(int stationId, [FromQuery] string? from = null, [FromQuery] string? to = null)
     {
         var st = _store.GetStation(stationId);
         var dev = _store.Devices.FirstOrDefault(d => d.StationId == stationId)
                   ?? _store.Devices.FirstOrDefault(d => d.Id == stationId);
         var devId = dev?.Id ?? stationId;
 
-        var readings = _store.Readings
-            .Where(r => r.DeviceId == devId)
-            .OrderByDescending(r => r.Id)
-            .Take(500)
-            .ToList();
+        var filtered = FilterByDateRange(
+            _store.Readings.Where(r => r.DeviceId == devId).OrderByDescending(r => r.Id),
+            r => r.RecordedAt,
+            from,
+            to
+        );
+        var readings = (string.IsNullOrWhiteSpace(from) && string.IsNullOrWhiteSpace(to))
+            ? filtered.Take(500).ToList()
+            : filtered.Take(2000).ToList();
 
         var sb = new StringBuilder();
         // UTF-8 BOM để Excel hiển thị đúng dấu tiếng Việt
         sb.Append('\uFEFF');
-        sb.AppendLine("ID,Thời Gian Ghi Nhận,Mã Thiết Bị,Nhiệt Độ Khí (°C),Độ Ẩm (%),Điểm Đọng Sương (°C),Rơ-le,Cường Độ Wi-Fi (dBm),Trạng Thái");
+        sb.AppendLine("ID,Thời Gian Ghi Nhận,Mã Thiết Bị,Nhiệt Độ Khí (°C),Độ Ẩm (%),Nhiệt Độ Nước (°C),TDS (ppm),Chất Lượng Nước,Điểm Đọng Sương (°C),Rơ-le,Cường Độ Wi-Fi (dBm),Trạng Thái");
 
         foreach (var r in readings)
         {
             var relayText = r.RelayState == 1 ? "BẬT" : "TẮT";
-            sb.AppendLine($"{r.Id},\"{r.RecordedAt}\",\"{dev?.DeviceCode ?? "ESP32"}\",{r.AirTemp:F1},{r.AirHum:F1},{r.DewPoint:F1},{relayText},{r.Rssi},{r.Status}");
+            var probeStr = r.ProbeTemp.HasValue ? $"{r.ProbeTemp.Value:F1}" : "";
+            var tdsStr = r.Tds.HasValue ? $"{r.Tds.Value}" : "";
+            var wqStr = r.WaterQuality ?? "";
+            sb.AppendLine($"{r.Id},\"{r.RecordedAt}\",\"{dev?.DeviceCode ?? "ESP32"}\",{r.AirTemp:F1},{r.AirHum:F1},{probeStr},{tdsStr},\"{wqStr}\",{r.DewPoint:F1},{relayText},{r.Rssi},{r.Status}");
         }
 
+        var safeFrom = (from ?? "start").Replace(":", "").Replace(" ", "_");
+        var safeTo = (to ?? "now").Replace(":", "").Replace(" ", "_");
+        var rangeSuffix = (!string.IsNullOrWhiteSpace(from) || !string.IsNullOrWhiteSpace(to))
+            ? $"_{safeFrom}_to_{safeTo}"
+            : $"_{DateTime.UtcNow:yyyyMMdd_HHmmss}";
         var bytes = Encoding.UTF8.GetBytes(sb.ToString());
-        return File(bytes, "text/csv", $"ThermoGuard_BaoCao_Tram_{stationId}_{DateTime.UtcNow:yyyyMMdd_HHmmss}.csv");
+        return File(bytes, "text/csv", $"ThermoGuard_BaoCao_Tram_{stationId}{rangeSuffix}.csv");
     }
 
     /// <summary>
     /// GET /api/reports/station/{stationId}/html: Xuất Báo cáo Kỹ thuật & Kiểm định Chuẩn A4 in ấn / Lưu PDF
     /// </summary>
     [HttpGet("station/{stationId}/html")]
-    public IActionResult ExportHtml(int stationId)
+    public IActionResult ExportHtml(int stationId, [FromQuery] string? from = null, [FromQuery] string? to = null)
     {
         var st = _store.GetStation(stationId);
         var dev = _store.Devices.FirstOrDefault(d => d.StationId == stationId)
@@ -159,20 +229,24 @@ public class ReportsController : ControllerBase
         var dateFormatted = $"Tp. Hồ Chí Minh, ngày {vnTime:dd} tháng {vnTime:MM} năm {vnTime:yyyy}";
         var docNumber = $"TG-{stationId:D3}/{vnTime:yyyy}/BB-KĐ";
         var nowStr = vnTime.ToString("dd/MM/yyyy HH:mm:ss");
+        var periodLabel = (!string.IsNullOrWhiteSpace(from) || !string.IsNullOrWhiteSpace(to))
+            ? $"Từ {from ?? "đầu"} đến {to ?? "hiện tại"}"
+            : "Tất cả dữ liệu gần nhất";
+        var csvQuery = (!string.IsNullOrWhiteSpace(from) || !string.IsNullOrWhiteSpace(to))
+            ? $"?from={Uri.EscapeDataString(from ?? "")}&to={Uri.EscapeDataString(to ?? "")}"
+            : "";
 
-        var readings = _store.Readings
-            .Where(r => r.DeviceId == devId)
-            .OrderByDescending(r => r.Id)
-            .Take(100)
+        var readings = FilterByDateRange(
+                _store.Readings.Where(r => r.DeviceId == devId).OrderByDescending(r => r.Id),
+                r => r.RecordedAt,
+                from,
+                to)
+            .Take(200)
             .ToList();
 
-        var alerts = _store.Alerts
-            .Where(a => a.StationId == stationId || a.DeviceId == devId)
-            .ToList();
+        var alerts = FilterByDateRange(_store.Alerts.Where(a => a.StationId == stationId || a.DeviceId == devId), a => a.CreatedAt, from, to);
 
-        var relayLogs = _store.RelayLogs
-            .Where(l => l.StationId == stationId || l.DeviceId == devId)
-            .ToList();
+        var relayLogs = FilterByDateRange(_store.RelayLogs.Where(l => l.StationId == stationId || l.DeviceId == devId), l => l.CreatedAt, from, to);
 
         var validTemps = readings.Where(r => r.AirTemp.HasValue).Select(r => r.AirTemp!.Value).ToList();
         var validHums = readings.Where(r => r.AirHum.HasValue).Select(r => r.AirHum!.Value).ToList();
@@ -684,7 +758,7 @@ public class ReportsController : ControllerBase
         <button class='btn btn-print' onclick='window.print()'>
             🖨️ In Báo Cáo / Xuất PDF
         </button>
-        <a class='btn btn-csv' href='/api/reports/station/{stationId}/csv'>
+        <a class='btn btn-csv' href='/api/reports/station/{stationId}/csv{csvQuery}'>
             📥 Tải File CSV Excel
         </a>
     </div>
@@ -740,7 +814,7 @@ public class ReportsController : ControllerBase
             </tr>
             <tr>
                 <td class='label-col'>Thời điểm kết xuất biên bản:</td>
-                <td>{nowStr} (Múi giờ ICT UTC+7)</td>
+                <td>{nowStr} (Múi giờ ICT UTC+7) · Kỳ dữ liệu: <b>{periodLabel}</b></td>
             </tr>
         </table>
 

@@ -5,6 +5,7 @@ import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/charts.dart';
 import '../../widgets/common.dart';
+import '../../widgets/weather_card.dart';
 import 'station_screen.dart';
 
 class OverviewTab extends StatefulWidget {
@@ -31,6 +32,8 @@ class _OverviewTabState extends State<OverviewTab> with AutomaticKeepAliveClient
     final s = widget.station;
     return TabBody(onRefresh: widget.onRefresh, children: [
       _locationBanner(s),
+      const SizedBox(height: 12),
+      StationWeatherCard(station: s),
       const SizedBox(height: 12),
       _gauges(s),
       const SizedBox(height: 16),

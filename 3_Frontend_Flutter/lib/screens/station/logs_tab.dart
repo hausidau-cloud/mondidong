@@ -5,6 +5,7 @@ import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../models/models.dart';
 import '../../widgets/common.dart';
+import '../../widgets/report_dialog.dart';
 import '../alerts_screen.dart';
 import 'station_screen.dart';
 
@@ -56,21 +57,37 @@ class _LogsTabState extends State<LogsTab> with AutomaticKeepAliveClientMixin {
     super.build(context);
     final isEsp = widget.station.isEsp32;
     return TabBody(onRefresh: _load, children: [
-      Align(
-        alignment: Alignment.centerLeft,
-        child: SegmentedButton<String>(
-          showSelectedIcon: false,
-          segments: [
-            const ButtonSegment(value: 'alerts', label: Text('Cảnh báo'), icon: Icon(Icons.notifications_outlined, size: 18)),
-            ButtonSegment(value: 'relay', label: Text(isEsp ? 'Đèn LED' : 'Relay'), icon: Icon(isEsp ? Icons.lightbulb_rounded : Icons.bolt_rounded, size: 18)),
-            const ButtonSegment(value: 'data', label: Text('Dữ liệu đo'), icon: Icon(Icons.table_rows_outlined, size: 18)),
-          ],
-          selected: {_view},
-          onSelectionChanged: (v) {
-            setState(() => _view = v.first);
-            _load();
-          },
-        ),
+      Wrap(
+        spacing: 10,
+        runSpacing: 10,
+        alignment: WrapAlignment.spaceBetween,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            segments: [
+              const ButtonSegment(value: 'alerts', label: Text('Cảnh báo'), icon: Icon(Icons.notifications_outlined, size: 18)),
+              ButtonSegment(value: 'relay', label: Text(isEsp ? 'Đèn LED' : 'Relay'), icon: Icon(isEsp ? Icons.lightbulb_rounded : Icons.bolt_rounded, size: 18)),
+              const ButtonSegment(value: 'data', label: Text('Dữ liệu đo'), icon: Icon(Icons.table_rows_outlined, size: 18)),
+            ],
+            selected: {_view},
+            onSelectionChanged: (v) {
+              setState(() => _view = v.first);
+              _load();
+            },
+          ),
+          FilledButton.icon(
+            onPressed: () => showStationReportDialog(context, widget.station),
+            icon: const Icon(Icons.file_download_rounded, size: 18),
+            label: const Text('Xuất file Báo cáo', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5)),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFF10B981),
+              foregroundColor: Colors.white,
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            ),
+          ),
+        ],
       ),
       const SizedBox(height: 14),
       if (_error != null) Padding(padding: const EdgeInsets.only(bottom: 12), child: ErrorBanner(_error!, onRetry: _load)),

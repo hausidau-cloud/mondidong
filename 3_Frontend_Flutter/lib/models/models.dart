@@ -1127,5 +1127,98 @@ class AutomationRule {
   }
 }
 
+class WeatherForecastDay {
+  final String date;
+  final double minTemp;
+  final double maxTemp;
+  final int rainProb;
+  final String condition;
+  final String icon;
+
+  WeatherForecastDay({
+    required this.date,
+    required this.minTemp,
+    required this.maxTemp,
+    required this.rainProb,
+    required this.condition,
+    required this.icon,
+  });
+
+  factory WeatherForecastDay.fromJson(Map<String, dynamic> j) => WeatherForecastDay(
+        date: (j['date'] ?? '').toString(),
+        minTemp: toDbl(j['min_temp']) ?? 25.0,
+        maxTemp: toDbl(j['max_temp']) ?? 33.0,
+        rainProb: toInt(j['rain_prob'], 20),
+        condition: (j['condition'] ?? 'Có mây').toString(),
+        icon: (j['icon'] ?? 'partly_cloudy').toString(),
+      );
+}
+
+class WeatherInfo {
+  final String locationName;
+  final double lat;
+  final double lon;
+  final double temp;
+  final double feelsLike;
+  final int humidity;
+  final double windKmh;
+  final double uvIndex;
+  final double precipitationMm;
+  final String condition;
+  final String icon;
+  final double? indoorTemp;
+  final double? indoorHum;
+  final double? deltaTemp;
+  final double? deltaHum;
+  final String advice;
+  final List<WeatherForecastDay> forecast;
+
+  WeatherInfo({
+    required this.locationName,
+    required this.lat,
+    required this.lon,
+    required this.temp,
+    required this.feelsLike,
+    required this.humidity,
+    required this.windKmh,
+    required this.uvIndex,
+    required this.precipitationMm,
+    required this.condition,
+    required this.icon,
+    this.indoorTemp,
+    this.indoorHum,
+    this.deltaTemp,
+    this.deltaHum,
+    required this.advice,
+    this.forecast = const [],
+  });
+
+  factory WeatherInfo.fromJson(Map<String, dynamic> j) {
+    final cur = (j['current'] as Map<String, dynamic>?) ?? const {};
+    final cmp = (j['comparison'] as Map<String, dynamic>?) ?? const {};
+    final fcRaw = (j['forecast'] as List?) ?? const [];
+    return WeatherInfo(
+      locationName: (j['location_name'] ?? 'Khu vực đặt trạm').toString(),
+      lat: toDbl(j['lat']) ?? 10.8231,
+      lon: toDbl(j['lon']) ?? 106.6297,
+      temp: toDbl(cur['temp']) ?? 31.0,
+      feelsLike: toDbl(cur['feels_like']) ?? 33.5,
+      humidity: toInt(cur['humidity'], 68),
+      windKmh: toDbl(cur['wind_kmh']) ?? 10.0,
+      uvIndex: toDbl(cur['uv_index']) ?? 5.0,
+      precipitationMm: toDbl(cur['precipitation_mm']) ?? 0.0,
+      condition: (cur['condition'] ?? 'Có mây rải rác').toString(),
+      icon: (cur['icon'] ?? 'partly_cloudy').toString(),
+      indoorTemp: toDbl(cmp['indoor_temp']),
+      indoorHum: toDbl(cmp['indoor_hum']),
+      deltaTemp: toDbl(cmp['delta_temp']),
+      deltaHum: toDbl(cmp['delta_hum']),
+      advice: (cmp['advice'] ?? 'Thời tiết ngoài trời ổn định.').toString(),
+      forecast: fcRaw.whereType<Map<String, dynamic>>().map(WeatherForecastDay.fromJson).toList(),
+    );
+  }
+}
+
+
 
 

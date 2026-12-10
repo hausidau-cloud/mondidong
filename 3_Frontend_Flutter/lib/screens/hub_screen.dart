@@ -11,6 +11,7 @@ import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import '../widgets/qr_dialogs.dart';
 import '../widgets/voice_control_dialog.dart';
+import '../widgets/weather_card.dart';
 import 'comparison_screen.dart';
 import 'station/station_screen.dart';
 
@@ -351,6 +352,10 @@ class _HubScreenState extends State<HubScreen> {
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hPad, 6, hPad, 0),
                 sliver: SliverToBoxAdapter(child: _HeroCard(list)),
+              ),
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
+                sliver: SliverToBoxAdapter(child: HubWeatherBanner(stations: list)),
               ),
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 0),
