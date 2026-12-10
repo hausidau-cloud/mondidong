@@ -1037,6 +1037,7 @@ class AutomationRule {
   String targetName;
   int targetLevel;
   int durationSeconds;
+  bool notifyAlert;
   String? lastTriggeredAt;
   int triggerCount;
   String createdAt;
@@ -1050,10 +1051,11 @@ class AutomationRule {
     this.conditionType = 'TEMP_GT',
     this.thresholdValue = 35.0,
     this.actionType = 'ACTUATOR_ON',
-    this.targetId = 'fan',
-    this.targetName = 'Quạt thông gió',
-    this.targetLevel = 3,
-    this.durationSeconds = 15,
+    this.targetId = 'misting',
+    this.targetName = 'Phun sương',
+    this.targetLevel = 1,
+    this.durationSeconds = 30,
+    this.notifyAlert = true,
     this.lastTriggeredAt,
     this.triggerCount = 0,
     required this.createdAt,
@@ -1063,16 +1065,17 @@ class AutomationRule {
     return AutomationRule(
       id: (j['id'] ?? '').toString(),
       stationId: (j['station_id'] as num?)?.toInt() ?? 1,
-      name: (j['name'] ?? 'Kịch bản tự động').toString(),
+      name: (j['name'] ?? 'Cài đặt tự động').toString(),
       icon: (j['icon'] ?? 'bolt').toString(),
       isEnabled: j['is_enabled'] == true,
       conditionType: (j['condition_type'] ?? 'TEMP_GT').toString(),
       thresholdValue: (j['threshold_value'] as num?)?.toDouble() ?? 35.0,
       actionType: (j['action_type'] ?? 'ACTUATOR_ON').toString(),
-      targetId: (j['target_id'] ?? 'fan').toString(),
-      targetName: (j['target_name'] ?? 'Quạt thông gió').toString(),
+      targetId: (j['target_id'] ?? 'misting').toString(),
+      targetName: (j['target_name'] ?? 'Phun sương').toString(),
       targetLevel: (j['target_level'] as num?)?.toInt() ?? 1,
-      durationSeconds: (j['duration_seconds'] as num?)?.toInt() ?? 15,
+      durationSeconds: (j['duration_seconds'] as num?)?.toInt() ?? 30,
+      notifyAlert: j['notify_alert'] != false,
       lastTriggeredAt: j['last_triggered_at']?.toString(),
       triggerCount: (j['trigger_count'] as num?)?.toInt() ?? 0,
       createdAt: (j['created_at'] ?? '').toString(),
@@ -1092,6 +1095,7 @@ class AutomationRule {
         'target_name': targetName,
         'target_level': targetLevel,
         'duration_seconds': durationSeconds,
+        'notify_alert': notifyAlert,
       };
 
   String get conditionText {
@@ -1101,31 +1105,45 @@ class AutomationRule {
         return 'Nhiệt độ ≥ $val°C';
       case 'TEMP_LT':
         return 'Nhiệt độ ≤ $val°C';
+      case 'PROBE_GT':
+        return 'Nhiệt độ nước ≥ $val°C';
+      case 'PROBE_LT':
+        return 'Nhiệt độ nước ≤ $val°C';
       case 'HUM_GT':
         return 'Độ ẩm ≥ $val%';
       case 'HUM_LT':
         return 'Độ ẩm ≤ $val%';
       case 'LIGHT_LT':
-        return 'Quang trở LDR ≤ $val% (Trời tối)';
+        return 'Ánh sáng ≤ $val% (Trời tối)';
       case 'LIGHT_GT':
-        return 'Quang trở LDR ≥ $val% (Nắng gắt)';
+        return 'Ánh sáng ≥ $val% (Nắng gắt)';
       case 'DEW_MARGIN_LT':
-        return 'Biên sương (T−Td) ≤ $val°C';
+        return 'Biên sương ≤ $val°C';
       case 'TDS_GT':
-        return 'Độ sạch nước TDS ≥ $val ppm';
+        return 'Nước TDS ≥ $val ppm';
       default:
         return '$conditionType $val';
     }
   }
 
   String get actionText {
-    if (targetId == 'relay') {
-      return actionType == 'RELAY_ON' || actionType == 'ACTUATOR_ON' ? 'Bật Rơ-le' : 'Tắt Rơ-le';
+    final alertPart = notifyAlert ? '🔔 Báo thông báo' : '';
+    if (targetId == 'none') {
+      return notifyAlert ? '🔔 Chỉ gửi thông báo cảnh báo' : 'Không thực thi';
     }
-    final levelStr = targetId == 'fan' ? ' (Cấp $targetLevel)' : (targetId == 'light' ? ' ($targetLevel%)' : '');
-    final durStr = durationSeconds > 0 ? ' trong ${durationSeconds}s' : '';
-    final act = actionType == 'ACTUATOR_ON' ? 'Bật' : 'Tắt';
-    return '$act $targetName$levelStr$durStr';
+    String devPart;
+    if (targetId == 'relay') {
+      devPart = (actionType == 'RELAY_ON' || actionType == 'ACTUATOR_ON') ? 'Bật Rơ-le' : 'Tắt Rơ-le';
+    } else {
+      final durStr = durationSeconds > 0
+          ? (durationSeconds >= 60 && durationSeconds % 60 == 0
+              ? ' (${durationSeconds ~/ 60} phút)'
+              : ' (${durationSeconds}s)')
+          : ' (tới khi hạ mức)';
+      final act = actionType == 'ACTUATOR_ON' ? 'Bật' : 'Tắt';
+      devPart = '$act $targetName$durStr';
+    }
+    return alertPart.isNotEmpty ? '$alertPart + $devPart' : devPart;
   }
 }
 

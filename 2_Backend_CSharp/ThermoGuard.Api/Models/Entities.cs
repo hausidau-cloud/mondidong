@@ -215,7 +215,10 @@ public class AutomationRule
     public int? TargetLevel { get; set; } = 3;
 
     [JsonPropertyName("duration_seconds")]
-    public int? DurationSeconds { get; set; } = 15;
+    public int? DurationSeconds { get; set; } = 30;
+
+    [JsonPropertyName("notify_alert")]
+    public bool NotifyAlert { get; set; } = true;
 
     [JsonPropertyName("last_triggered_at")]
     public string? LastTriggeredAt { get; set; }
