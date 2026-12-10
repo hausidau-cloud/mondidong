@@ -353,33 +353,40 @@ public class AiController : ControllerBase
             }
         }
 
-        double outTemp = 28.5;
-        double outHum = 75.0;
-        double outWind = 8.0;
-        string weatherDesc = "Trời mây thoáng mát";
+        if (dev != null)
+        {
+            var latestGps = _store.GetGpsHistory(dev.Id).LastOrDefault(p => Math.Abs(p.Lat) > 0.01 && Math.Abs(p.Lon) > 0.01);
+            if (latestGps != null)
+            {
+                lat = latestGps.Lat;
+                lon = latestGps.Lon;
+            }
+        }
+
+        double outTemp = 31.0;
+        double outHum = 65.0;
+        double outWind = 9.0;
+        string weatherDesc = "Trời có mây thoáng mát";
         string weatherIcon = "partly_cloudy";
 
         try
         {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(5) };
-            var url = $"https://api.open-meteo.com/v1/forecast?latitude={lat.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)}&longitude={lon.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)}&current=temperature_2m,relative_humidity_2m,weather_code,wind_speed_10m";
+            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(8) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("ThermoGuard-IoT/2.5 (+https://mondidong.onrender.com)");
+            var url = $"https://api.open-meteo.com/v1/forecast?latitude={lat.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)}&longitude={lon.ToString("F4", System.Globalization.CultureInfo.InvariantCulture)}&current=temperature_2m,relative_humidity_2m,is_day,weather_code,wind_speed_10m&timezone=Asia%2FHo_Chi_Minh";
             var resp = await http.GetAsync(url);
             if (resp.IsSuccessStatusCode)
             {
                 var json = await resp.Content.ReadAsStringAsync();
                 using var doc = System.Text.Json.JsonDocument.Parse(json);
-                if (doc.RootElement.TryGetProperty("current", out var cur))
+                if (doc.RootElement.TryGetProperty("current", out var cur) && cur.ValueKind == System.Text.Json.JsonValueKind.Object)
                 {
-                    outTemp = cur.GetProperty("temperature_2m").GetDouble();
-                    outHum = cur.GetProperty("relative_humidity_2m").GetDouble();
-                    outWind = cur.GetProperty("wind_speed_10m").GetDouble();
-                    int wcode = cur.GetProperty("weather_code").GetInt32();
-
-                    if (wcode == 0) { weatherDesc = "Trời quang đãng / Nắng đẹp"; weatherIcon = "sunny"; }
-                    else if (wcode <= 3) { weatherDesc = "Trời có mây thoáng mát"; weatherIcon = "partly_cloudy"; }
-                    else if (wcode >= 51 && wcode <= 67) { weatherDesc = "Trời mưa / Ẩm ướt"; weatherIcon = "rainy"; }
-                    else if (wcode >= 95) { weatherDesc = "Dông sét / Mưa bão"; weatherIcon = "thunderstorm"; }
-                    else { weatherDesc = "Nhiều mây / Dịu mát"; weatherIcon = "cloudy"; }
+                    if (cur.TryGetProperty("temperature_2m", out var tEl) && tEl.ValueKind == System.Text.Json.JsonValueKind.Number) outTemp = tEl.GetDouble();
+                    if (cur.TryGetProperty("relative_humidity_2m", out var hEl) && hEl.ValueKind == System.Text.Json.JsonValueKind.Number) outHum = hEl.GetDouble();
+                    if (cur.TryGetProperty("wind_speed_10m", out var wEl) && wEl.ValueKind == System.Text.Json.JsonValueKind.Number) outWind = wEl.GetDouble();
+                    int wcode = (cur.TryGetProperty("weather_code", out var wcEl) && wcEl.ValueKind == System.Text.Json.JsonValueKind.Number) ? wcEl.GetInt32() : 2;
+                    bool isDay = (cur.TryGetProperty("is_day", out var idEl) && idEl.ValueKind == System.Text.Json.JsonValueKind.Number) ? idEl.GetInt32() == 1 : true;
+                    (weatherDesc, weatherIcon) = WeatherController.MapWeatherCode(wcode, isDay);
                 }
             }
         }

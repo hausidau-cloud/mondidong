@@ -703,74 +703,186 @@ class Session extends ChangeNotifier {
   String htmlReportUrl(int stationId, {DateTime? from, DateTime? to}) =>
       '$baseUrl/api/reports/station/$stationId/html${_buildRangeQuery(from, to)}';
 
-  /// Goi API Thoi tiet khi tuong thuc te theo toa do GPS cua tram (Backend + Open-Meteo fallback)
+  static final Map<String, String> _geoAreaCache = {};
+
+  /// Goi API Thoi tiet khi tuong thuc te theo toa do GPS cua tram (Backend Live + Open-Meteo Direct)
   Future<WeatherInfo> stationWeather([Station? s]) async {
-    if (!demo && s != null) {
+    final stId = s?.stationId ?? s?.id;
+    if (!demo && stId != null) {
       try {
-        final j = await get('weather?station_id=${s.id}');
-        if (j['ok'] == true) return WeatherInfo.fromJson(j);
+        final j = await get('weather?station_id=$stId');
+        // Chi dung phan hoi Backend khi Backend xac nhan du lieu Live thuc te (is_live == true)
+        if (j['ok'] == true && j['is_live'] == true) {
+          return WeatherInfo.fromJson(j);
+        }
       } catch (_) {}
     }
 
-    // Fallback truc tiep Open-Meteo API theo toa do GPS cua tram
-    double lat = 10.8231, lon = 106.6297;
-    String locName = s?.location ?? 'TP. Hồ Chí Minh';
+    // Goi truc tiep Open-Meteo High-Res API + BigDataCloud Reverse Geocode theo toa do GPS cua tram
+    double lat = 10.8220, lon = 106.6257;
+    String coordSource = 'Mặc định TP.HCM';
+    final locName = s?.location ?? '';
     final reg = RegExp(r'([-+]?[0-9]*\.?[0-9]+)\s*,\s*([-+]?[0-9]*\.?[0-9]+)');
     final m = reg.firstMatch(locName);
     if (m != null) {
-      lat = double.tryParse(m.group(1)!) ?? lat;
-      lon = double.tryParse(m.group(2)!) ?? lon;
+      final pLat = double.tryParse(m.group(1)!);
+      final pLon = double.tryParse(m.group(2)!);
+      if (pLat != null && pLon != null && pLat.abs() > 0.01 && pLon.abs() > 0.01) {
+        lat = pLat;
+        lon = pLon;
+        coordSource = 'Tọa độ GPS trạm';
+      }
     }
-    final cleanLoc = locName.replaceAll(RegExp(r'\([-+]?[0-9]*\.?[0-9]+\s*,\s*[-+]?[0-9]*\.?[0-9]+\)'), '').trim();
+    final stationPlace = locName.replaceAll(RegExp(r'\([-+]?[0-9]*\.?[0-9]+\s*,\s*[-+]?[0-9]*\.?[0-9]+\)'), '').trim();
+
+    // Dinh danh phuong/quan/thanh pho thuc te bang Reverse Geocoding (cache cuc bo)
+    final geoKey = '${lat.toStringAsFixed(3)}_${lon.toStringAsFixed(3)}';
+    String? geoArea = _geoAreaCache[geoKey];
+    if (geoArea == null) {
+      try {
+        final geoUri = Uri.parse(
+          'https://api.bigdatacloud.net/data/reverse-geocode-client'
+          '?latitude=${lat.toStringAsFixed(4)}&longitude=${lon.toStringAsFixed(4)}&localityLanguage=vi',
+        );
+        final gResp = await http.get(geoUri).timeout(const Duration(seconds: 5));
+        if (gResp.statusCode == 200) {
+          final gj = jsonDecode(gResp.body) as Map<String, dynamic>;
+          final locality = (gj['locality'] ?? '').toString().trim();
+          var mainCity = ((gj['principalSubdivision'] ?? gj['city']) ?? '').toString().trim();
+          mainCity = mainCity
+              .replaceAll('Thành phố Hồ Chí Minh', 'TP. Hồ Chí Minh')
+              .replaceFirst('Thành phố ', 'TP. ')
+              .replaceFirst('Tỉnh ', '')
+              .trim();
+          if (locality.isNotEmpty && mainCity.isNotEmpty && locality.toLowerCase() != mainCity.toLowerCase()) {
+            geoArea = '$locality, $mainCity';
+          } else if (mainCity.isNotEmpty) {
+            geoArea = mainCity;
+          } else if (locality.isNotEmpty) {
+            geoArea = locality;
+          }
+          if (geoArea != null && geoArea.isNotEmpty) {
+            _geoAreaCache[geoKey] = geoArea;
+          }
+        }
+      } catch (_) {}
+    }
+
+    final displayLoc = (geoArea != null && geoArea.isNotEmpty)
+        ? geoArea
+        : (stationPlace.isNotEmpty ? stationPlace : 'TP. Hồ Chí Minh');
 
     final uri = Uri.parse(
       'https://api.open-meteo.com/v1/forecast?latitude=${lat.toStringAsFixed(4)}&longitude=${lon.toStringAsFixed(4)}'
-      '&current=temperature_2m,relative_humidity_2m,apparent_temperature,precipitation,weather_code,wind_speed_10m,uv_index'
-      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+      '&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,surface_pressure,wind_speed_10m,dew_point_2m,uv_index'
+      '&hourly=temperature_2m,precipitation_probability,weather_code,is_day'
+      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max'
       '&timezone=Asia%2FHo_Chi_Minh&forecast_days=4',
     );
-    final resp = await http.get(uri).timeout(const Duration(seconds: 8));
+    final resp = await http.get(uri, headers: {
+      'User-Agent': 'ThermoGuard-Mobile/2.5',
+      'Accept': 'application/json',
+    }).timeout(const Duration(seconds: 10));
     if (resp.statusCode != 200) throw ApiException('Không tải được dữ liệu thời tiết');
+
     final data = jsonDecode(resp.body) as Map<String, dynamic>;
     final cur = (data['current'] as Map<String, dynamic>?) ?? const {};
+    final hourly = (data['hourly'] as Map<String, dynamic>?) ?? const {};
     final daily = (data['daily'] as Map<String, dynamic>?) ?? const {};
 
-    (String, String) mapCode(int c) => switch (c) {
-          0 => ('Trời quang đãng', 'sunny'),
-          1 => ('Trời nắng nhẹ', 'sunny'),
-          2 => ('Có mây rải rác', 'partly_cloudy'),
+    (String, String) mapCode(int c, bool day) => switch (c) {
+          0 => day ? ('Trời quang, nắng đẹp', 'sunny') : ('Trời quang đãng', 'clear_night'),
+          1 => day ? ('Nắng nhẹ, ít mây', 'sunny') : ('Đêm ít mây', 'clear_night'),
+          2 => day ? ('Có mây rải rác', 'partly_cloudy') : ('Đêm có mây rải rác', 'partly_cloudy_night'),
           3 => ('Trời nhiều mây', 'cloudy'),
           45 || 48 => ('Sương mù nhẹ', 'fog'),
-          51 || 53 || 55 => ('Mưa phùn nhẹ', 'drizzle'),
-          61 || 63 || 80 || 81 => ('Mưa rào', 'rain'),
-          65 || 82 => ('Mưa to', 'heavy_rain'),
-          95 || 96 || 99 => ('Mưa dông & sấm sét', 'thunder'),
-          _ => ('Có mây', 'partly_cloudy'),
+          51 => ('Mưa phùn nhẹ', 'drizzle'),
+          53 || 55 => ('Mưa phùn rải rác', 'drizzle'),
+          61 => ('Mưa nhỏ', 'rain'),
+          63 => ('Mưa rào vừa', 'rain'),
+          65 => ('Mưa to', 'heavy_rain'),
+          80 => ('Mưa rào nhẹ', 'rain'),
+          81 => ('Mưa rào rải rác', 'rain'),
+          82 => ('Mưa rào lớn', 'heavy_rain'),
+          95 => ('Mưa dông nhiệt đới', 'thunder'),
+          96 || 99 => ('Mưa dông & sấm sét', 'thunder'),
+          _ => day ? ('Có mây', 'partly_cloudy') : ('Đêm có mây', 'partly_cloudy_night'),
         };
 
     final outTemp = toDbl(cur['temperature_2m']) ?? 31.5;
-    final feels = toDbl(cur['apparent_temperature']) ?? 34.0;
-    final outHum = toInt(cur['relative_humidity_2m'], 68);
+    final feels = toDbl(cur['apparent_temperature']) ?? (outTemp + 2.0);
+    final outHum = toInt(cur['relative_humidity_2m'], 65);
+    final dewOut = toDbl(cur['dew_point_2m']) ?? (outTemp - ((100 - outHum) / 5.0));
+    final clouds = toInt(cur['cloud_cover'], 30);
+    final pressure = toDbl(cur['surface_pressure']) ?? 1009.5;
     final wind = toDbl(cur['wind_speed_10m']) ?? 10.0;
     final uv = toDbl(cur['uv_index']) ?? 5.0;
-    final precip = toDbl(cur['precipitation']) ?? 0.0;
+    final p1 = toDbl(cur['precipitation']) ?? 0.0;
+    final p2 = toDbl(cur['rain']) ?? 0.0;
+    final p3 = toDbl(cur['showers']) ?? 0.0;
+    final precip = [p1, p2, p3].reduce((a, b) => a > b ? a : b);
+    final isDay = toInt(cur['is_day'], 1) == 1;
     final wCode = toInt(cur['weather_code'], 2);
-    final (cond, icon) = mapCode(wCode);
+    final (cond, icon) = mapCode(wCode, isDay);
 
+    String obsTime = '';
+    final rawCurTime = (cur['time'] ?? '').toString();
+    if (rawCurTime.contains('T') && rawCurTime.length >= 16) {
+      obsTime = rawCurTime.substring(rawCurTime.indexOf('T') + 1, rawCurTime.indexOf('T') + 6);
+    }
+
+    // Du bao theo gio (12 gio tiep theo)
+    final hTimes = (hourly['time'] as List?) ?? const [];
+    final hTemps = (hourly['temperature_2m'] as List?) ?? const [];
+    final hRains = (hourly['precipitation_probability'] as List?) ?? const [];
+    final hCodes = (hourly['weather_code'] as List?) ?? const [];
+    final hDays = (hourly['is_day'] as List?) ?? const [];
+    final nowLocal = DateTime.now();
+    final curHourPrefix =
+        '${nowLocal.year.toString().padLeft(4, '0')}-${nowLocal.month.toString().padLeft(2, '0')}-${nowLocal.day.toString().padLeft(2, '0')}T${nowLocal.hour.toString().padLeft(2, '0')}';
+
+    int startIdx = 0;
+    for (var i = 0; i < hTimes.length; i++) {
+      if (hTimes[i].toString().compareTo(curHourPrefix) >= 0) {
+        startIdx = i;
+        break;
+      }
+    }
+
+    final hrList = <WeatherHourlyPoint>[];
+    for (var i = startIdx; i < hTimes.length && hrList.length < 12; i++) {
+      final ts = hTimes[i].toString();
+      final hhmm = (ts.contains('T') && ts.length >= 16) ? ts.substring(ts.indexOf('T') + 1, ts.indexOf('T') + 6) : ts;
+      final hc = i < hCodes.length ? toInt(hCodes[i], wCode) : wCode;
+      final hd = i < hDays.length ? toInt(hDays[i], 1) == 1 : true;
+      final (hCond, hIcon) = mapCode(hc, hd);
+      hrList.add(WeatherHourlyPoint(
+        time: hrList.isEmpty ? 'Bây giờ' : hhmm,
+        temp: hrList.isEmpty ? outTemp : (i < hTemps.length ? (toDbl(hTemps[i]) ?? outTemp) : outTemp),
+        rainProb: i < hRains.length ? toInt(hRains[i], 0) : 0,
+        condition: hCond,
+        icon: hIcon,
+        isDay: hd,
+      ));
+    }
+
+    // Du bao 4 ngay toi
     final times = (daily['time'] as List?) ?? const [];
     final maxs = (daily['temperature_2m_max'] as List?) ?? const [];
     final mins = (daily['temperature_2m_min'] as List?) ?? const [];
     final rains = (daily['precipitation_probability_max'] as List?) ?? const [];
+    final uvs = (daily['uv_index_max'] as List?) ?? const [];
     final codes = (daily['weather_code'] as List?) ?? const [];
     final fc = <WeatherForecastDay>[];
-    for (var i = 0; i < times.length; i++) {
+    for (var i = 0; i < times.length && i < 4; i++) {
       final dc = i < codes.length ? toInt(codes[i], 2) : 2;
-      final (dCond, dIcon) = mapCode(dc);
+      final (dCond, dIcon) = mapCode(dc, true);
       fc.add(WeatherForecastDay(
         date: times[i].toString(),
-        maxTemp: i < maxs.length ? (toDbl(maxs[i]) ?? 33.0) : 33.0,
-        minTemp: i < mins.length ? (toDbl(mins[i]) ?? 25.0) : 25.0,
+        maxTemp: i < maxs.length ? (toDbl(maxs[i]) ?? (outTemp + 1.5)) : (outTemp + 1.5),
+        minTemp: i < mins.length ? (toDbl(mins[i]) ?? (outTemp - 6.0)) : (outTemp - 6.0),
         rainProb: i < rains.length ? toInt(rains[i], 20) : 20,
+        uvMax: i < uvs.length ? (toDbl(uvs[i]) ?? uv) : uv,
         condition: dCond,
         icon: dIcon,
       ));
@@ -778,36 +890,50 @@ class Session extends ChangeNotifier {
 
     final inTemp = s?.airTemp ?? s?.probeTemp;
     final inHum = s?.airHum;
+    final inDew = s?.dewPoint;
     final dTemp = inTemp != null ? double.parse((inTemp - outTemp).toStringAsFixed(1)) : null;
     final dHum = inHum != null ? double.parse((inHum - outHum).toStringAsFixed(1)) : null;
     String advice;
     if (inTemp == null) {
-      advice = 'Thời tiết ngoài trời đang ${cond.toLowerCase()} (${outTemp.toStringAsFixed(1)}°C, ẩm $outHum%).';
+      advice = 'Khí tượng thực tế tại $displayLoc: ${cond.toLowerCase()} (${outTemp.toStringAsFixed(1)}°C, cảm giác ${feels.toStringAsFixed(1)}°C, ẩm $outHum%).';
     } else if (dTemp! >= 2.5) {
-      advice = 'Trong trạm nóng hơn ngoài trời +${dTemp.toStringAsFixed(1)}°C — nên bật quạt thông gió / phun sương.';
+      advice = 'Trong trạm nóng hơn ngoài trời +${dTemp.toStringAsFixed(1)}°C (${inTemp.toStringAsFixed(1)}°C vs ${outTemp.toStringAsFixed(1)}°C) — nên bật quạt thông gió / phun sương.';
     } else if (dTemp <= -2.5) {
-      advice = 'Trong trạm mát hơn ngoài trời ${dTemp.abs().toStringAsFixed(1)}°C — cách nhiệt & làm mát hiệu quả.';
+      advice = 'Trong trạm mát hơn ngoài trời ${dTemp.abs().toStringAsFixed(1)}°C (${inTemp.toStringAsFixed(1)}°C vs ${outTemp.toStringAsFixed(1)}°C) — cách nhiệt & làm mát rất tốt.';
+    } else if (precip > 0 || wCode >= 51) {
+      advice = 'Ngoài trời đang có mưa (${cond.toLowerCase()}, điểm sương ${dewOut.toStringAsFixed(1)}°C) — lưu ý kiểm soát độ ẩm tránh đọng sương.';
     } else {
-      advice = 'Vi khí hậu trong trạm cân bằng tốt với thời tiết ngoài trời (ΔT ${dTemp >= 0 ? "+$dTemp" : "$dTemp"}°C).';
+      advice = 'Vi khí hậu trong trạm cân bằng tốt với thời tiết ngoài trời tại $displayLoc (ΔT ${dTemp >= 0 ? "+$dTemp" : "$dTemp"}°C).';
     }
 
     return WeatherInfo(
-      locationName: cleanLoc.isEmpty ? 'TP. Hồ Chí Minh' : cleanLoc,
+      isLive: true,
+      source: 'Open-Meteo High-Res API',
+      coordSource: coordSource,
+      observationTime: obsTime,
+      stationPlace: stationPlace,
+      locationName: displayLoc,
       lat: lat,
       lon: lon,
       temp: outTemp,
       feelsLike: feels,
       humidity: outHum,
+      dewPoint: dewOut,
+      cloudCover: clouds,
+      pressureHpa: pressure,
       windKmh: wind,
       uvIndex: uv,
       precipitationMm: precip,
+      isDay: isDay,
       condition: cond,
       icon: icon,
       indoorTemp: inTemp,
       indoorHum: inHum,
+      indoorDew: inDew,
       deltaTemp: dTemp,
       deltaHum: dHum,
       advice: advice,
+      hourly: hrList,
       forecast: fc,
     );
   }
@@ -851,10 +977,46 @@ class Session extends ChangeNotifier {
     return AiChatResponse.fromJson(j);
   }
 
-  /// So sanh vi khi hau tram voi thoi tiet ngoai troi Open-Meteo
-  Future<WeatherCompareData> weatherCompare(int stationId) async {
-    final j = await get('ai/weather-compare/$stationId');
-    return WeatherCompareData.fromJson(j);
+  /// So sanh vi khi hau tram voi thoi tiet ngoai troi Open-Meteo (dong bo 100% voi stationWeather Live)
+  Future<WeatherCompareData> weatherCompare(int stationId, [Station? station]) async {
+    try {
+      final w = await stationWeather(station);
+      final inTemp = station?.airTemp ?? station?.probeTemp ?? w.indoorTemp ?? w.temp;
+      final inHum = station?.airHum ?? w.indoorHum ?? w.humidity.toDouble();
+      final inDew = station?.dewPoint ?? w.indoorDew ?? (inTemp - ((100 - inHum) / 5.0));
+      final dTemp = double.parse((inTemp - w.temp).toStringAsFixed(1));
+      final dHum = double.parse((inHum - w.humidity).toStringAsFixed(1));
+      String adviceType = 'NORMAL';
+      String energyAdvice = w.advice;
+      if (dTemp >= 1.5) {
+        adviceType = 'GREEN';
+        energyAdvice =
+            'Ngoài trời tại ${w.locationName} đang mát hơn trong trạm +${dTemp.toStringAsFixed(1)}°C (${w.temp.toStringAsFixed(1)}°C vs ${inTemp.toStringAsFixed(1)}°C). Có thể thông gió tự nhiên để tiết kiệm điện!';
+      } else if (w.humidity >= 85 || w.precipitationMm > 0) {
+        adviceType = 'WARN';
+        energyAdvice =
+            'Ngoài trời độ ẩm cao (${w.humidity}%, điểm sương ${w.dewPoint.toStringAsFixed(1)}°C). Chú ý kiểm soát ẩm tránh ngưng tụ hơi nước trên vi mạch.';
+      }
+      return WeatherCompareData(
+        stationId: stationId,
+        stationName: station?.name ?? 'Trạm #$stationId',
+        indoorTemp: inTemp,
+        indoorHum: inHum,
+        indoorDew: inDew,
+        outdoorTemp: w.temp,
+        outdoorHum: w.humidity.toDouble(),
+        outdoorWind: w.windKmh,
+        condition: '${w.condition} · ${w.locationName}',
+        icon: w.icon,
+        deltaTemp: dTemp,
+        deltaHum: dHum,
+        energyAdvice: energyAdvice,
+        adviceType: adviceType,
+      );
+    } catch (_) {
+      final j = await get('ai/weather-compare/$stationId');
+      return WeatherCompareData.fromJson(j);
+    }
   }
 
   /// Chan doan suc khoe cam bien DHT11 & phat hien bat thuong

@@ -50,7 +50,7 @@ class _AiTabState extends State<AiTab> {
       WeatherCompareData? weather;
       SensorDiagnosticsData? sensor;
       try {
-        weather = await Session.I.weatherCompare(widget.station.id);
+        weather = await Session.I.weatherCompare(widget.station.id, widget.station);
       } catch (_) {}
       try {
         sensor = await Session.I.sensorDiagnostics(widget.station.id);
@@ -622,23 +622,17 @@ class _AiTabState extends State<AiTab> {
     final isWarn = w.adviceType == 'WARN';
     final badgeColor = isGreen ? const Color(0xFF10B981) : (isWarn ? const Color(0xFFF59E0B) : const Color(0xFF38BDF8));
 
-    IconData weatherIcon;
-    switch (w.icon) {
-      case 'sunny':
-        weatherIcon = Icons.wb_sunny_rounded;
-        break;
-      case 'rainy':
-        weatherIcon = Icons.water_drop_rounded;
-        break;
-      case 'thunderstorm':
-        weatherIcon = Icons.thunderstorm_rounded;
-        break;
-      case 'cloudy':
-        weatherIcon = Icons.cloud_rounded;
-        break;
-      default:
-        weatherIcon = Icons.wb_cloudy_rounded;
-    }
+    final IconData weatherIcon = switch (w.icon) {
+      'sunny' => Icons.wb_sunny_rounded,
+      'clear_night' => Icons.nights_stay_rounded,
+      'partly_cloudy_night' => Icons.bedtime_rounded,
+      'rain' || 'rainy' || 'drizzle' => Icons.water_drop_rounded,
+      'heavy_rain' => Icons.umbrella_rounded,
+      'thunder' || 'thunderstorm' => Icons.thunderstorm_rounded,
+      'cloudy' => Icons.cloud_rounded,
+      'fog' => Icons.foggy,
+      _ => Icons.wb_cloudy_rounded,
+    };
 
     return SectionCard(
       title: 'Thời tiết Ngoài trời & Tiết kiệm Năng lượng (Weather Fusion)',

@@ -1127,11 +1127,39 @@ class AutomationRule {
   }
 }
 
+class WeatherHourlyPoint {
+  final String time;
+  final double temp;
+  final int rainProb;
+  final String condition;
+  final String icon;
+  final bool isDay;
+
+  WeatherHourlyPoint({
+    required this.time,
+    required this.temp,
+    required this.rainProb,
+    required this.condition,
+    required this.icon,
+    this.isDay = true,
+  });
+
+  factory WeatherHourlyPoint.fromJson(Map<String, dynamic> j) => WeatherHourlyPoint(
+        time: (j['time'] ?? '').toString(),
+        temp: toDbl(j['temp']) ?? 30.0,
+        rainProb: toInt(j['rain_prob'], 0),
+        condition: (j['condition'] ?? 'Có mây').toString(),
+        icon: (j['icon'] ?? 'partly_cloudy').toString(),
+        isDay: j['is_day'] != false && j['is_day'] != 0,
+      );
+}
+
 class WeatherForecastDay {
   final String date;
   final double minTemp;
   final double maxTemp;
   final int rainProb;
+  final double uvMax;
   final String condition;
   final String icon;
 
@@ -1140,6 +1168,7 @@ class WeatherForecastDay {
     required this.minTemp,
     required this.maxTemp,
     required this.rainProb,
+    this.uvMax = 5.0,
     required this.condition,
     required this.icon,
   });
@@ -1149,71 +1178,108 @@ class WeatherForecastDay {
         minTemp: toDbl(j['min_temp']) ?? 25.0,
         maxTemp: toDbl(j['max_temp']) ?? 33.0,
         rainProb: toInt(j['rain_prob'], 20),
+        uvMax: toDbl(j['uv_max']) ?? 5.0,
         condition: (j['condition'] ?? 'Có mây').toString(),
         icon: (j['icon'] ?? 'partly_cloudy').toString(),
       );
 }
 
 class WeatherInfo {
+  final bool isLive;
+  final String source;
+  final String coordSource;
+  final String observationTime;
+  final String stationPlace;
   final String locationName;
   final double lat;
   final double lon;
   final double temp;
   final double feelsLike;
   final int humidity;
+  final double dewPoint;
+  final int cloudCover;
+  final double pressureHpa;
   final double windKmh;
   final double uvIndex;
   final double precipitationMm;
+  final bool isDay;
   final String condition;
   final String icon;
   final double? indoorTemp;
   final double? indoorHum;
+  final double? indoorDew;
   final double? deltaTemp;
   final double? deltaHum;
   final String advice;
+  final List<WeatherHourlyPoint> hourly;
   final List<WeatherForecastDay> forecast;
 
   WeatherInfo({
+    this.isLive = true,
+    this.source = 'Open-Meteo High-Res API',
+    this.coordSource = 'Tọa độ GPS trạm',
+    this.observationTime = '',
+    this.stationPlace = '',
     required this.locationName,
     required this.lat,
     required this.lon,
     required this.temp,
     required this.feelsLike,
     required this.humidity,
+    this.dewPoint = 23.5,
+    this.cloudCover = 30,
+    this.pressureHpa = 1009.5,
     required this.windKmh,
     required this.uvIndex,
     required this.precipitationMm,
+    this.isDay = true,
     required this.condition,
     required this.icon,
     this.indoorTemp,
     this.indoorHum,
+    this.indoorDew,
     this.deltaTemp,
     this.deltaHum,
     required this.advice,
+    this.hourly = const [],
     this.forecast = const [],
   });
 
   factory WeatherInfo.fromJson(Map<String, dynamic> j) {
     final cur = (j['current'] as Map<String, dynamic>?) ?? const {};
     final cmp = (j['comparison'] as Map<String, dynamic>?) ?? const {};
+    final hrRaw = (j['hourly'] as List?) ?? const [];
     final fcRaw = (j['forecast'] as List?) ?? const [];
+    final t = toDbl(cur['temp']) ?? 31.0;
+    final h = toInt(cur['humidity'], 65);
     return WeatherInfo(
+      isLive: j['is_live'] == true,
+      source: (j['source'] ?? 'Open-Meteo API').toString(),
+      coordSource: (j['coord_source'] ?? 'GPS Trạm').toString(),
+      observationTime: (j['observation_time'] ?? '').toString(),
+      stationPlace: (j['station_place'] ?? '').toString(),
       locationName: (j['location_name'] ?? 'Khu vực đặt trạm').toString(),
-      lat: toDbl(j['lat']) ?? 10.8231,
-      lon: toDbl(j['lon']) ?? 106.6297,
-      temp: toDbl(cur['temp']) ?? 31.0,
-      feelsLike: toDbl(cur['feels_like']) ?? 33.5,
-      humidity: toInt(cur['humidity'], 68),
+      lat: toDbl(j['lat']) ?? 10.8220,
+      lon: toDbl(j['lon']) ?? 106.6257,
+      temp: t,
+      feelsLike: toDbl(cur['feels_like']) ?? (t + 2.0),
+      humidity: h,
+      dewPoint: toDbl(cur['dew_point']) ?? (t - ((100 - h) / 5.0)),
+      cloudCover: toInt(cur['cloud_cover'], 30),
+      pressureHpa: toDbl(cur['pressure_hpa']) ?? 1009.5,
       windKmh: toDbl(cur['wind_kmh']) ?? 10.0,
       uvIndex: toDbl(cur['uv_index']) ?? 5.0,
       precipitationMm: toDbl(cur['precipitation_mm']) ?? 0.0,
+      isDay: cur['is_day'] != false && cur['is_day'] != 0,
       condition: (cur['condition'] ?? 'Có mây rải rác').toString(),
       icon: (cur['icon'] ?? 'partly_cloudy').toString(),
       indoorTemp: toDbl(cmp['indoor_temp']),
       indoorHum: toDbl(cmp['indoor_hum']),
+      indoorDew: toDbl(cmp['indoor_dew']),
       deltaTemp: toDbl(cmp['delta_temp']),
       deltaHum: toDbl(cmp['delta_hum']),
       advice: (cmp['advice'] ?? 'Thời tiết ngoài trời ổn định.').toString(),
+      hourly: hrRaw.whereType<Map<String, dynamic>>().map(WeatherHourlyPoint.fromJson).toList(),
       forecast: fcRaw.whereType<Map<String, dynamic>>().map(WeatherForecastDay.fromJson).toList(),
     );
   }
