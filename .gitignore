@@ -20,6 +20,7 @@ Desktop.ini
 *.rar
 *.zip
 *.docx
+!Bao_Cao_Do_An_Chuyen_Nganh_ThermoGuard.docx
 crop_labels_check.png
 mo_tuong_lua_port_5000.bat
 nap_code_pico.py
