@@ -6,9 +6,11 @@ import {
   FileText,
   MapPin,
   Mic,
+  QrCode,
   Settings,
   Sliders,
 } from 'lucide-react';
+import { QrStationModal } from '../components/QrStationModal';
 import { api } from '../lib/api';
 import { useSession } from '../context/SessionContext';
 import { parseCoordinates } from '../types/models';
@@ -32,6 +34,7 @@ export const StationDetailPage: React.FC<Props> = ({ stationId, onBack, onOpenVo
     () => stations.find((s) => s.id === stationId) || null
   );
   const [tab, setTab] = useState<TabKey>('overview');
+  const [showQr, setShowQr] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -111,13 +114,22 @@ export const StationDetailPage: React.FC<Props> = ({ stationId, onBack, onOpenVo
           </div>
         </div>
 
-        <button
-          onClick={() => onOpenVoice(station)}
-          className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500/20 to-teal-500/20 border border-sky-400/40 text-sky-200 text-xs font-bold flex items-center gap-2 hover:from-sky-500/30 hover:to-teal-500/30 cursor-pointer"
-        >
-          <Mic className="w-4 h-4 text-sky-300" />
-          Ra lệnh Giọng nói cho trạm này
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            onClick={() => setShowQr(true)}
+            className="px-3.5 py-2 rounded-xl bg-[#141C26] border border-slate-700 text-sky-300 text-xs font-bold flex items-center gap-1.5 hover:border-sky-400 cursor-pointer"
+          >
+            <QrCode className="w-4 h-4" />
+            Mã QR trạm
+          </button>
+          <button
+            onClick={() => onOpenVoice(station)}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-sky-500/20 to-teal-500/20 border border-sky-400/40 text-sky-200 text-xs font-bold flex items-center gap-2 hover:from-sky-500/30 hover:to-teal-500/30 cursor-pointer"
+          >
+            <Mic className="w-4 h-4 text-sky-300" />
+            Ra lệnh Giọng nói cho trạm này
+          </button>
+        </div>
       </div>
 
       {/* Tabs Navigation */}
@@ -148,6 +160,8 @@ export const StationDetailPage: React.FC<Props> = ({ stationId, onBack, onOpenVo
       {tab === 'ai' && <AiTab station={station} />}
       {tab === 'config' && <ConfigTab station={station} />}
       {tab === 'logs' && <LogsReportsTab station={station} />}
+
+      <QrStationModal station={showQr ? station : null} onClose={() => setShowQr(false)} />
     </div>
   );
 };

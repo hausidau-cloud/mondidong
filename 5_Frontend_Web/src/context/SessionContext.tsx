@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
 import type { AppUser, Station } from '../types/models';
 
@@ -17,6 +17,8 @@ interface SessionContextType {
   stationsLoading: boolean;
   lastSyncedAt: string;
   openAlertsCount: number;
+  webNotifyEnabled: boolean;
+  enableWebNotifications: () => Promise<void>;
   refreshStations: (silent?: boolean) => Promise<void>;
   login: (serverUrl: string, username: string, password: string) => Promise<void>;
   register: (params: {
@@ -46,6 +48,10 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [lastSyncedAt, setLastSyncedAt] = useState('');
   const [openAlertsCount, setOpenAlertsCount] = useState(0);
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
+  const [webNotifyEnabled, setWebNotifyEnabled] = useState<boolean>(
+    () => typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
+  );
+  const prevAlertsRef = useRef<number | null>(null);
 
   const toast = useCallback((text: string, type: 'success' | 'error' | 'info' = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -79,6 +85,21 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const now = new Date();
       setLastSyncedAt(now.toLocaleTimeString('vi-VN', { hour12: false }));
       const alertSum = list.reduce((acc, s) => acc + (s.open_alerts || 0), 0);
+      if (prevAlertsRef.current !== null && alertSum > prevAlertsRef.current) {
+        const dangerSt = list.find((s) => (s.open_alerts || 0) > 0);
+        const msg = dangerSt
+          ? `${dangerSt.name}: Phát hiện cảnh báo mới (${dangerSt.air_temp ?? '--'}°C · TDS ${dangerSt.tds ?? '--'} ppm)`
+          : `Hệ thống vừa ghi nhận ${alertSum} cảnh báo đang mở!`;
+        toast(`⚠️ ${msg}`, 'error');
+        if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+          try {
+            new Notification('⚠️ Cảnh báo ThermoGuard IoT', { body: msg });
+          } catch {
+            // ignore notification error
+          }
+        }
+      }
+      prevAlertsRef.current = alertSum;
       setOpenAlertsCount(alertSum);
     } catch {
       // Keep last known stations if transient network error
@@ -140,6 +161,24 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setUser(u);
   };
 
+  const enableWebNotifications = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      toast('Trình duyệt hiện tại không hỗ trợ Web Notification.', 'error');
+      return;
+    }
+    const perm = await Notification.requestPermission();
+    const ok = perm === 'granted';
+    setWebNotifyEnabled(ok);
+    if (ok) {
+      toast('Đã bật thông báo đẩy trên trình duyệt Web!', 'success');
+      try {
+        new Notification('🔔 ThermoGuard Web', { body: 'Trình duyệt sẽ tự báo động khi có trạm vượt ngưỡng!' });
+      } catch {}
+    } else {
+      toast('Bạn đã từ chối quyền thông báo của trình duyệt.', 'info');
+    }
+  };
+
   return (
     <SessionContext.Provider
       value={{
@@ -151,6 +190,8 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         stationsLoading,
         lastSyncedAt,
         openAlertsCount,
+        webNotifyEnabled,
+        enableWebNotifications,
         refreshStations,
         login,
         register,

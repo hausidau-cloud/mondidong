@@ -1,5 +1,9 @@
-import React, { useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Database,
   Download,
   FileText,
   History,
@@ -7,11 +11,14 @@ import {
   RefreshCw,
   Save,
   Shield,
+  Trash2,
   UploadCloud,
+  Users,
 } from 'lucide-react';
 import { api } from '../../lib/api';
 import { useSession } from '../../context/SessionContext';
-import type { Station } from '../../types/models';
+import { formatReadingStatus, isEsp32Station } from '../../types/models';
+import type { AppUser, ReadingRow, Station } from '../../types/models';
 
 export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
   const { isAdmin, refreshStations, toast } = useSession();
@@ -32,9 +39,29 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
     offline_after: station.offline_after ?? 60,
   });
 
+  const [metaForm, setMetaForm] = useState({
+    name: station.name || '',
+    location: station.location || '',
+    relay_label: station.relay_label || '',
+    description: station.description || '',
+  });
+
+  const [viewers, setViewers] = useState<AppUser[]>([]);
   const [saving, setSaving] = useState(false);
+  const [savingMeta, setSavingMeta] = useState(false);
   const [adminPass, setAdminPass] = useState('');
   const [revealedKey, setRevealedKey] = useState<string | null>(null);
+
+  const loadViewers = useCallback(() => {
+    api
+      .getStationViewers(stId)
+      .then(setViewers)
+      .catch(() => {});
+  }, [stId]);
+
+  useEffect(() => {
+    loadViewers();
+  }, [loadViewers]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -47,6 +74,20 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
       toast(err?.message || 'Lỗi lưu cấu hình ngưỡng', 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleSaveMeta = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingMeta(true);
+    try {
+      await api.updateStation(stId, metaForm);
+      toast('Đã cập nhật thông tin định danh & tọa độ trạm!', 'success');
+      refreshStations(false);
+    } catch (err: any) {
+      toast(err?.message || 'Lỗi cập nhật thông tin trạm', 'error');
+    } finally {
+      setSavingMeta(false);
     }
   };
 
@@ -103,31 +144,82 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
 
   return (
     <div className="grid xl:grid-cols-12 gap-5">
-      <form onSubmit={handleSave} className="xl:col-span-7 tg-card p-5 space-y-4">
-        <h4 className="text-base font-bold text-white">Cài đặt Ngưỡng An toàn & Hiệu chuẩn Cảm biến</h4>
-        <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-3.5">
-          {numField('air_temp_max', 'Nhiệt độ KK tối đa (°C)')}
-          {numField('air_hum_max', 'Độ ẩm KK tối đa (%)')}
-          {numField('tds_max', 'Ngưỡng nước TDS tối đa (ppm)', '10')}
-          {numField('probe_temp_min', 'Nước DS18 tối thiểu (°C)')}
-          {numField('probe_temp_max', 'Nước DS18 tối đa (°C)')}
-          {numField('dew_margin', 'Biên đọng sương (°C)')}
-          {numField('hysteresis', 'Độ trễ Hysteresis (°C)', '0.1')}
-          {numField('offset_air', 'Bù sai số SHT30 (°C)', '0.1')}
-          {numField('offset_probe', 'Bù sai số DS18 (°C)', '0.1')}
-          {numField('send_interval', 'Chu kỳ gửi dữ liệu (giây)', '1')}
-          {numField('offline_after', 'Báo Offline sau (giây)', '5')}
-        </div>
+      <div className="xl:col-span-7 space-y-5">
+        <form onSubmit={handleSave} className="tg-card p-5 space-y-4">
+          <h4 className="text-base font-bold text-white">Cài đặt Ngưỡng An toàn & Hiệu chuẩn Cảm biến</h4>
+          <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-3.5">
+            {numField('air_temp_max', 'Nhiệt độ KK tối đa (°C)')}
+            {numField('air_hum_max', 'Độ ẩm KK tối đa (%)')}
+            {numField('tds_max', 'Ngưỡng nước TDS tối đa (ppm)', '10')}
+            {numField('probe_temp_min', 'Nước DS18 tối thiểu (°C)')}
+            {numField('probe_temp_max', 'Nước DS18 tối đa (°C)')}
+            {numField('dew_margin', 'Biên đọng sương (°C)')}
+            {numField('hysteresis', 'Độ trễ Hysteresis (°C)', '0.1')}
+            {numField('offset_air', 'Bù sai số SHT30 (°C)', '0.1')}
+            {numField('offset_probe', 'Bù sai số DS18 (°C)', '0.1')}
+            {numField('send_interval', 'Chu kỳ gửi dữ liệu (giây)', '1')}
+            {numField('offline_after', 'Báo Offline sau (giây)', '5')}
+          </div>
 
-        <button
-          type="submit"
-          disabled={saving}
-          className="px-5 py-2.5 rounded-xl bg-sky-500 text-[#04131D] font-bold text-sm flex items-center gap-2 hover:bg-sky-400 cursor-pointer"
-        >
-          <Save className="w-4 h-4" />
-          {saving ? 'Đang lưu...' : 'Lưu cấu hình ngưỡng'}
-        </button>
-      </form>
+          <button
+            type="submit"
+            disabled={saving}
+            className="px-5 py-2.5 rounded-xl bg-sky-500 text-[#04131D] font-bold text-sm flex items-center gap-2 hover:bg-sky-400 cursor-pointer"
+          >
+            <Save className="w-4 h-4" />
+            {saving ? 'Đang lưu...' : 'Lưu cấu hình ngưỡng'}
+          </button>
+        </form>
+
+        {isAdmin && (
+          <form onSubmit={handleSaveMeta} className="tg-card p-5 space-y-3.5">
+            <h4 className="text-base font-bold text-white">Thông tin Định danh & Vị trí GPS Trạm</h4>
+            <div className="grid sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Tên trạm</label>
+                <input
+                  className="tg-input w-full text-sm"
+                  value={metaForm.name}
+                  onChange={(e) => setMetaForm({ ...metaForm, name: e.target.value })}
+                  required
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Nhãn thiết bị Rơ-le</label>
+                <input
+                  className="tg-input w-full text-sm"
+                  value={metaForm.relay_label}
+                  onChange={(e) => setMetaForm({ ...metaForm, relay_label: e.target.value })}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-slate-400 mb-1">Địa chỉ & Tọa độ GPS (lat, lon)</label>
+                <input
+                  className="tg-input w-full text-sm"
+                  value={metaForm.location}
+                  onChange={(e) => setMetaForm({ ...metaForm, location: e.target.value })}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs text-slate-400 mb-1">Mô tả trạm</label>
+                <input
+                  className="tg-input w-full text-sm"
+                  value={metaForm.description}
+                  onChange={(e) => setMetaForm({ ...metaForm, description: e.target.value })}
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={savingMeta}
+              className="px-4 py-2 rounded-xl bg-teal-400 text-[#04131D] font-bold text-xs flex items-center gap-1.5 hover:bg-teal-300 cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              {savingMeta ? 'Đang cập nhật...' : 'Cập nhật thông tin trạm'}
+            </button>
+          </form>
+        )}
+      </div>
 
       <div className="xl:col-span-5 space-y-5">
         <div className="tg-card p-5 space-y-3.5">
@@ -146,8 +238,16 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
             </div>
             <div className="flex justify-between">
               <span className="text-slate-400">Xác thực gói tin:</span>
-              <span className="font-mono-num text-emerald-300 uppercase">{station.ingest_auth || 'HMAC'} (v{station.key_version || 1})</span>
+              <span className="font-mono-num text-emerald-300 uppercase">
+                {station.ingest_auth || 'HMAC'} (v{station.key_version || 1})
+              </span>
             </div>
+            {station.last_ip && (
+              <div className="flex justify-between">
+                <span className="text-slate-400">IP gửi tin gần nhất:</span>
+                <span className="font-mono-num text-slate-200">{station.last_ip}</span>
+              </div>
+            )}
           </div>
 
           {isAdmin && (
@@ -185,6 +285,44 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
           )}
         </div>
 
+        {/* Station Viewers Card */}
+        <div className="tg-card p-5 space-y-3">
+          <h4 className="text-sm font-bold text-white flex items-center gap-2">
+            <Users className="w-4 h-4 text-sky-400" />
+            Nhân sự đang Giám sát Trạm ({viewers.length})
+          </h4>
+          <div className="space-y-2">
+            {viewers.map((v) => (
+              <div
+                key={v.id}
+                className="p-2.5 rounded-xl bg-[#141C26] border border-slate-800 flex items-center justify-between text-xs"
+              >
+                <div>
+                  <span className="font-bold text-white">{v.full_name || v.username}</span>{' '}
+                  <span className="text-slate-400 font-mono-num">@{v.username}</span>
+                </div>
+                {isAdmin && v.role !== 'admin' && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await api.removeStationViewer(stId, v.id);
+                      toast(`Đã gỡ quyền giám sát của ${v.full_name || v.username}`, 'info');
+                      loadViewers();
+                    }}
+                    className="p-1 text-slate-400 hover:text-rose-400 cursor-pointer"
+                    title="Gỡ khỏi trạm"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            ))}
+            {viewers.length === 0 && (
+              <div className="text-xs text-slate-500">Chỉ Quản trị viên đang giám sát trạm này.</div>
+            )}
+          </div>
+        </div>
+
         <div className="tg-card p-5">
           <h4 className="text-sm font-bold text-white flex items-center gap-2 mb-1">
             <UploadCloud className="w-4 h-4 text-sky-400" />
@@ -208,8 +346,61 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
 
 export const LogsReportsTab: React.FC<{ station: Station }> = ({ station }) => {
   const stId = station.station_id ?? station.id;
+  const devId = station.device_id ?? station.id;
+  const esp = isEsp32Station(station);
+
   const [fromDate, setFromDate] = useState('');
   const [toDate, setToDate] = useState('');
+  const [activePreset, setActivePreset] = useState<string>('all');
+
+  // Paginated readings history
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalRows, setTotalRows] = useState(0);
+  const [rows, setRows] = useState<ReadingRow[]>([]);
+  const [loadingRows, setLoadingRows] = useState(false);
+
+  const loadTable = useCallback(
+    async (targetPage: number) => {
+      setLoadingRows(true);
+      try {
+        const res = await api.getReadingsTable(devId, targetPage);
+        setRows(res.rows);
+        setPage(res.page);
+        setTotalPages(Math.max(1, res.pages));
+        setTotalRows(res.total);
+      } catch {
+        // ignore
+      } finally {
+        setLoadingRows(false);
+      }
+    },
+    [devId]
+  );
+
+  useEffect(() => {
+    loadTable(1);
+  }, [loadTable]);
+
+  const toLocalInputString = (d: Date) => {
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(
+      d.getMinutes()
+    )}`;
+  };
+
+  const applyTimePreset = (hours: number | null, key: string) => {
+    setActivePreset(key);
+    if (hours === null) {
+      setFromDate('');
+      setToDate('');
+      return;
+    }
+    const now = new Date();
+    const start = new Date(now.getTime() - hours * 3600 * 1000);
+    setFromDate(toLocalInputString(start));
+    setToDate(toLocalInputString(now));
+  };
 
   const fmtQuery = (dtLocal: string) => (dtLocal ? dtLocal.replace('T', ' ') : undefined);
 
@@ -227,15 +418,43 @@ export const LogsReportsTab: React.FC<{ station: Station }> = ({ station }) => {
 
   return (
     <div className="space-y-6">
-      {/* Export Report Card */}
-      <div className="tg-card p-5">
-        <h4 className="text-base font-bold text-white flex items-center gap-2 mb-1">
-          <FileText className="w-5 h-5 text-sky-400" />
-          Xuất Biên bản Kiểm định Kỹ thuật Chuẩn A4 (Nghị định 30) & CSV Excel
-        </h4>
-        <p className="text-xs text-slate-400 mb-4">
-          Chọn khoảng thời gian tùy ý (để trống để xuất toàn bộ dữ liệu). Biên bản A4 mở trực tiếp để in hoặc lưu PDF sắc nét.
-        </p>
+      {/* Export Report Card with Quick Time Range Chips */}
+      <div className="tg-card p-5 space-y-4">
+        <div>
+          <h4 className="text-base font-bold text-white flex items-center gap-2 mb-1">
+            <FileText className="w-5 h-5 text-sky-400" />
+            Xuất Biên bản Kiểm định Kỹ thuật Chuẩn A4 & Dữ liệu CSV Excel
+          </h4>
+          <p className="text-xs text-slate-400">
+            Chọn nhanh mốc thời gian hoặc chọn chính xác Từ ngày-giờ đến ngày-giờ để lọc dữ liệu xuất báo cáo.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-slate-400 flex items-center gap-1">
+            <Clock className="w-3.5 h-3.5 text-sky-400" /> Chọn nhanh:
+          </span>
+          {[
+            { k: 'all', l: 'Toàn bộ lịch sử', h: null },
+            { k: '1h', l: '1 giờ qua', h: 1 },
+            { k: '6h', l: '6 giờ qua', h: 6 },
+            { k: '24h', l: '24 giờ qua', h: 24 },
+            { k: '7d', l: '7 ngày qua', h: 24 * 7 },
+          ].map((p) => (
+            <button
+              key={p.k}
+              type="button"
+              onClick={() => applyTimePreset(p.h, p.k)}
+              className={`px-3 py-1 rounded-full text-xs font-semibold border transition cursor-pointer ${
+                activePreset === p.k
+                  ? 'bg-sky-500 text-[#04131D] border-sky-400 font-bold'
+                  : 'bg-[#141C26] border-slate-700/70 text-slate-300 hover:border-sky-400/50'
+              }`}
+            >
+              {p.l}
+            </button>
+          ))}
+        </div>
 
         <div className="flex flex-wrap items-end gap-3">
           <div>
@@ -244,7 +463,10 @@ export const LogsReportsTab: React.FC<{ station: Station }> = ({ station }) => {
               type="datetime-local"
               className="tg-input text-xs font-mono-num"
               value={fromDate}
-              onChange={(e) => setFromDate(e.target.value)}
+              onChange={(e) => {
+                setFromDate(e.target.value);
+                setActivePreset('custom');
+              }}
             />
           </div>
           <div>
@@ -253,7 +475,10 @@ export const LogsReportsTab: React.FC<{ station: Station }> = ({ station }) => {
               type="datetime-local"
               className="tg-input text-xs font-mono-num"
               value={toDate}
-              onChange={(e) => setToDate(e.target.value)}
+              onChange={(e) => {
+                setToDate(e.target.value);
+                setActivePreset('custom');
+              }}
             />
           </div>
           <button
@@ -271,11 +496,105 @@ export const LogsReportsTab: React.FC<{ station: Station }> = ({ station }) => {
         </div>
       </div>
 
+      {/* Paginated Sensor Readings History Table */}
+      <div className="tg-card p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+          <div>
+            <h4 className="text-base font-bold text-white flex items-center gap-2">
+              <Database className="w-5 h-5 text-teal-400" />
+              Nhật ký Chuỗi Dữ liệu Cảm biến ({totalRows} bản ghi)
+            </h4>
+            <p className="text-xs text-slate-400">Toàn bộ lịch sử gói tin đã ký số HMAC-SHA256 lưu trên MySQL Cloud</p>
+          </div>
+
+          <div className="flex items-center gap-2 text-xs">
+            <button
+              type="button"
+              disabled={page <= 1 || loadingRows}
+              onClick={() => loadTable(page - 1)}
+              className="p-2 rounded-lg bg-[#141C26] border border-slate-700 text-slate-300 disabled:opacity-40 hover:border-sky-400 cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <span className="font-mono-num text-slate-300 px-2">
+              Trang <strong>{page}</strong> / {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={page >= totalPages || loadingRows}
+              onClick={() => loadTable(page + 1)}
+              className="p-2 rounded-lg bg-[#141C26] border border-slate-700 text-slate-300 disabled:opacity-40 hover:border-sky-400 cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-slate-800 text-slate-400 uppercase">
+                <th className="py-2.5 pr-4">Thời gian ghi nhận</th>
+                <th className="py-2.5 px-3">KK (°C)</th>
+                <th className="py-2.5 px-3">Độ ẩm (%)</th>
+                <th className="py-2.5 px-3">Sương (°C)</th>
+                {!esp && <th className="py-2.5 px-3">Nước (°C)</th>}
+                {!esp && <th className="py-2.5 px-3">TDS (ppm)</th>}
+                {!esp && <th className="py-2.5 px-3">Độ tối</th>}
+                <th className="py-2.5 px-3">Rơ-le</th>
+                <th className="py-2.5 pl-3">Trạng thái</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-800/70 font-mono-num">
+              {rows.map((r) => {
+                const st = formatReadingStatus(r.status);
+                return (
+                  <tr key={r.id} className="hover:bg-slate-800/35">
+                    <td className="py-2.5 pr-4 text-slate-300">{r.recorded_at || '--'}</td>
+                    <td className="py-2.5 px-3 text-sky-300">{r.air_temp != null ? r.air_temp.toFixed(1) : '--'}</td>
+                    <td className="py-2.5 px-3 text-violet-300">{r.air_hum != null ? r.air_hum.toFixed(1) : '--'}</td>
+                    <td className="py-2.5 px-3 text-teal-300">{r.dew_point != null ? r.dew_point.toFixed(1) : '--'}</td>
+                    {!esp && (
+                      <td className="py-2.5 px-3 text-orange-300">
+                        {r.probe_temp != null ? r.probe_temp.toFixed(1) : '--'}
+                      </td>
+                    )}
+                    {!esp && <td className="py-2.5 px-3 text-cyan-300">{r.tds != null ? r.tds : '--'}</td>}
+                    {!esp && <td className="py-2.5 px-3 text-amber-300">{r.light_pct ?? 0}%</td>}
+                    <td className="py-2.5 px-3">
+                      <span
+                        className={`px-2 py-0.5 rounded-md font-sans text-[11px] font-semibold ${
+                          r.relay_state ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                        }`}
+                      >
+                        {r.relay_state ? 'BẬT' : 'TẮT'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 pl-3 font-sans">
+                      <span className={`px-2 py-0.5 rounded-full border text-[10px] font-bold ${st.cls}`}>
+                        {st.label}
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+              {rows.length === 0 && (
+                <tr>
+                  <td colSpan={9} className="py-8 text-center text-slate-500 font-sans">
+                    {loadingRows ? 'Đang tải dữ liệu...' : 'Chưa có bản ghi cảm biến nào.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
       {/* Relay History Logs */}
       <div className="tg-card p-5">
         <h4 className="text-base font-bold text-white flex items-center gap-2 mb-4">
           <History className="w-5 h-5 text-amber-400" />
-          Nhật ký Đóng / Ngắt Rơ-le & Thiết bị Chấp hành ({logs.length})
+          Nhật ký Kiểm toán Đóng / Ngắt Rơ-le & Thiết bị ({logs.length})
         </h4>
         <div className="space-y-2.5">
           {logs.map((log, i) => {

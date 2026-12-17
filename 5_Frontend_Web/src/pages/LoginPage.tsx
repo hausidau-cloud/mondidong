@@ -2,9 +2,12 @@ import React, { useState } from 'react';
 import {
   Activity,
   Cpu,
+  Eye,
+  EyeOff,
   KeyRound,
   Lock,
   Mail,
+  RotateCcw,
   Server,
   ShieldCheck,
   Thermometer,
@@ -16,9 +19,10 @@ import { api, DEFAULT_CLOUD_SERVER } from '../lib/api';
 
 export const LoginPage: React.FC = () => {
   const { login, register, serverUrl, toast } = useSession();
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [mode, setMode] = useState<'login' | 'register' | 'forgot'>('login');
   const [url, setUrl] = useState(serverUrl || DEFAULT_CLOUD_SERVER);
   const [showServer, setShowServer] = useState(false);
+  const [showPw, setShowPw] = useState(false);
 
   const [username, setUsername] = useState('admin');
   const [password, setPassword] = useState('password123');
@@ -29,20 +33,21 @@ export const LoginPage: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSendOtp = async () => {
-    if (!email.trim()) {
-      setError('Vui lòng nhập email để nhận mã OTP.');
+  const handleSendOtp = async (purpose: 'register' | 'forgot_password' = 'register') => {
+    const target = purpose === 'forgot_password' ? (email.trim() || username.trim()) : email.trim();
+    if (!target) {
+      setError('Vui lòng nhập Email (hoặc tên đăng nhập) để nhận mã OTP.');
       return;
     }
     setError('');
     setLoading(true);
     try {
-      const res: any = await api.sendOtp(url, email.trim(), 'register');
+      const res: any = await api.sendOtp(url, target, purpose);
       setOtpSent(true);
       if (res?.otp_demo) {
-        toast(`Mã OTP (demo): ${res.otp_demo}`, 'info');
+        toast(`Mã OTP xác thực: ${res.otp_demo}`, 'info');
       } else {
-        toast('Đã gửi mã OTP tới email của bạn!', 'success');
+        toast('Đã gửi mã OTP tới Gmail của bạn!', 'success');
       }
     } catch (e: any) {
       setError(e?.message || 'Không gửi được OTP');
@@ -58,7 +63,7 @@ export const LoginPage: React.FC = () => {
     try {
       if (mode === 'login') {
         await login(url, username.trim(), password);
-      } else {
+      } else if (mode === 'register') {
         await register({
           serverUrl: url,
           username: username.trim(),
@@ -67,9 +72,22 @@ export const LoginPage: React.FC = () => {
           email: email.trim(),
           otp: otp.trim(),
         });
+      } else {
+        const target = email.trim() || username.trim();
+        const res = await api.forgotPassword({
+          serverUrl: url,
+          target,
+          otp: otp.trim(),
+          newPassword: password,
+        });
+        toast(res.message || 'Đặt lại mật khẩu thành công!', 'success');
+        if (res.username) setUsername(res.username);
+        setOtp('');
+        setOtpSent(false);
+        setMode('login');
       }
     } catch (err: any) {
-      setError(err?.message || 'Đăng nhập thất bại');
+      setError(err?.message || 'Thao tác thất bại');
     } finally {
       setLoading(false);
     }
@@ -160,8 +178,8 @@ export const LoginPage: React.FC = () => {
           <div className="flex p-1 rounded-xl bg-[#141C26] border border-slate-700/40 mb-6">
             <button
               type="button"
-              onClick={() => { setMode('login'); setError(''); }}
-              className={`flex-1 py-2 text-sm font-semibold rounded-lg transition ${
+              onClick={() => { setMode('login'); setError(''); setOtpSent(false); }}
+              className={`flex-1 py-2 text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer ${
                 mode === 'login' ? 'bg-sky-500 text-[#04131D] shadow' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
@@ -169,31 +187,91 @@ export const LoginPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => { setMode('register'); setError(''); }}
-              className={`flex-1 py-2 text-sm font-semibold rounded-lg transition ${
+              onClick={() => { setMode('register'); setError(''); setOtpSent(false); }}
+              className={`flex-1 py-2 text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer ${
                 mode === 'register' ? 'bg-sky-500 text-[#04131D] shadow' : 'text-slate-400 hover:text-slate-200'
               }`}
             >
               Đăng ký mới
             </button>
+            <button
+              type="button"
+              onClick={() => { setMode('forgot'); setError(''); setOtpSent(false); setPassword(''); }}
+              className={`flex-1 py-2 text-xs sm:text-sm font-semibold rounded-lg transition cursor-pointer ${
+                mode === 'forgot' ? 'bg-amber-400 text-[#04131D] shadow' : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              Quên mật khẩu
+            </button>
           </div>
 
           <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                Tên đăng nhập
-              </label>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  className="tg-input w-full pl-10"
-                  placeholder="admin hoặc tài khoản trên App..."
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  required
-                />
+            {mode !== 'forgot' && (
+              <div>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                  Tên đăng nhập
+                </label>
+                <div className="relative">
+                  <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    className="tg-input w-full pl-10"
+                    placeholder="admin hoặc tài khoản trên App..."
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                  />
+                </div>
               </div>
-            </div>
+            )}
+
+            {mode === 'forgot' && (
+              <>
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/30 text-amber-200 text-xs flex items-center gap-2">
+                  <RotateCcw className="w-4 h-4 shrink-0 text-amber-300" />
+                  <span>Nhập Gmail đã liên kết với tài khoản để nhận mã OTP 6 số đặt lại mật khẩu.</span>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Email hoặc Tên tài khoản
+                  </label>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        className="tg-input w-full pl-10"
+                        placeholder="email@gmail.com hoặc username"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleSendOtp('forgot_password')}
+                      disabled={loading}
+                      className="px-3.5 rounded-xl bg-amber-400/20 border border-amber-400/45 text-amber-200 text-xs font-semibold hover:bg-amber-400/30 transition shrink-0 cursor-pointer"
+                    >
+                      {otpSent ? 'Gửi lại' : 'Gửi OTP'}
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+                    Mã xác thực OTP
+                  </label>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      className="tg-input w-full pl-10 font-mono-num tracking-widest"
+                      placeholder="Nhập 6 số OTP trong Gmail"
+                      value={otp}
+                      onChange={(e) => setOtp(e.target.value)}
+                      required
+                    />
+                  </div>
+                </div>
+              </>
+            )}
 
             {mode === 'register' && (
               <>
@@ -230,9 +308,9 @@ export const LoginPage: React.FC = () => {
                     </div>
                     <button
                       type="button"
-                      onClick={handleSendOtp}
+                      onClick={() => handleSendOtp('register')}
                       disabled={loading}
-                      className="px-3.5 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-300 text-xs font-semibold hover:bg-sky-500/25 transition shrink-0"
+                      className="px-3.5 rounded-xl bg-sky-500/15 border border-sky-400/40 text-sky-300 text-xs font-semibold hover:bg-sky-500/25 transition shrink-0 cursor-pointer"
                     >
                       {otpSent ? 'Gửi lại' : 'Lấy OTP'}
                     </button>
@@ -258,18 +336,25 @@ export const LoginPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
-                Mật khẩu
+                {mode === 'forgot' ? 'Mật khẩu mới' : 'Mật khẩu'}
               </label>
               <div className="relative">
                 <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
                 <input
-                  type="password"
-                  className="tg-input w-full pl-10"
+                  type={showPw ? 'text' : 'password'}
+                  className="tg-input w-full pl-10 pr-10"
                   placeholder="••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPw((v) => !v)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-200 cursor-pointer"
+                >
+                  {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 
@@ -324,7 +409,9 @@ export const LoginPage: React.FC = () => {
                 ? 'Đang kết nối máy chủ...'
                 : mode === 'login'
                 ? 'Đăng nhập & Đồng bộ ngay'
-                : 'Hoàn tất đăng ký'}
+                : mode === 'register'
+                ? 'Hoàn tất đăng ký'
+                : 'Xác nhận đặt lại mật khẩu'}
             </button>
           </form>
 

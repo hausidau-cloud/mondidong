@@ -312,6 +312,48 @@ export interface WeatherInfo {
   }[];
 }
 
+export interface GpsRoutePoint {
+  lat: number;
+  lon: number;
+  recorded_at?: string;
+  temp?: number | null;
+  tds?: number | null;
+  speed?: number | null;
+}
+
+export interface PushStatusInfo {
+  ok: boolean;
+  configured: boolean;
+  project_id?: string | null;
+  oauth_verified?: boolean | null;
+  devices: number;
+}
+
+export interface StationQrInfo {
+  ok: boolean;
+  station_id: number;
+  station_name: string;
+  invite_code: string;
+  qr_data: string;
+}
+
+export function formatReadingStatus(raw?: string | null): { label: string; cls: string } {
+  const s = (raw || 'OK').toUpperCase();
+  if (s === 'DANGER' || s.includes('DANGER') || s.includes('OVER')) {
+    return { label: 'NGUY HIỂM', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/35' };
+  }
+  if (s === 'WARNING' || s.includes('WARN')) {
+    return { label: 'CẢNH BÁO', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35' };
+  }
+  if (s === 'OFFLINE') {
+    return { label: 'MẤT KẾT NỐI', cls: 'bg-slate-700/50 text-slate-300 border-slate-600/50' };
+  }
+  if (s.endsWith('_ON')) {
+    return { label: 'ĐANG XỬ LÝ', cls: 'bg-sky-500/15 text-sky-300 border-sky-400/35' };
+  }
+  return { label: 'ỔN ĐỊNH', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35' };
+}
+
 export function isEsp32Station(s: Station): boolean {
   const code = (s.device_code || '').toUpperCase();
   const fw = (s.firmware || '').toLowerCase();

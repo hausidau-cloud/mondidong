@@ -18,6 +18,7 @@ export const ComparePage: React.FC = () => {
       { metric: 'Độ ẩm (%)', [s1.name]: s1.air_hum ?? 0, [s2.name]: s2.air_hum ?? 0 },
       { metric: 'Điểm sương (°C)', [s1.name]: s1.dew_point ?? 0, [s2.name]: s2.dew_point ?? 0 },
       { metric: 'Nước DS18 (°C)', [s1.name]: s1.probe_temp ?? 0, [s2.name]: s2.probe_temp ?? 0 },
+      { metric: 'Độ tối LDR (%)', [s1.name]: s1.light_pct ?? 0, [s2.name]: s2.light_pct ?? 0 },
     ];
   }, [s1, s2]);
 
@@ -124,6 +125,12 @@ export const ComparePage: React.FC = () => {
                   <td className="py-3">{s1.tds != null ? `${s1.tds} ppm` : '--'}</td>
                   <td className="py-3">{s2.tds != null ? `${s2.tds} ppm` : '--'}</td>
                   <td className="py-3 text-teal-300">{diff(s1.tds, s2.tds, ' ppm')}</td>
+                </tr>
+                <tr>
+                  <td className="py-3 font-sans text-slate-300">Độ tối MKE-S02</td>
+                  <td className="py-3">{s1.light_pct ?? 0}%</td>
+                  <td className="py-3">{s2.light_pct ?? 0}%</td>
+                  <td className="py-3 text-teal-300">{diff(s1.light_pct, s2.light_pct, '%')}</td>
                 </tr>
                 <tr>
                   <td className="py-3 font-sans text-slate-300">Tín hiệu Wi-Fi (RSSI)</td>

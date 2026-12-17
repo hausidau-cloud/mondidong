@@ -3,11 +3,14 @@ import type {
   AlertPage,
   AppUser,
   AutomationRule,
+  GpsRoutePoint,
+  PushStatusInfo,
   ReadingRow,
   RelaySchedule,
   SeriesPoint,
   Station,
   StationActuator,
+  StationQrInfo,
   SystemAiOverview,
   TeamMessageItem,
   WeatherInfo,
@@ -217,6 +220,23 @@ class ThermoGuardApi {
     return this.put('auth/password', { old: oldPw, new: newPw });
   }
 
+  async forgotPassword(params: {
+    serverUrl: string;
+    target: string;
+    otp: string;
+    newPassword: string;
+  }) {
+    this.setServerUrl(params.serverUrl);
+    const t = params.target.trim();
+    return this.post<{ ok: boolean; message?: string; username?: string }>('auth/forgot-password', {
+      target: t,
+      email: t.includes('@') ? t : undefined,
+      phone: !t.includes('@') ? t : undefined,
+      otp: params.otp.trim(),
+      new_password: params.newPassword,
+    });
+  }
+
   // ---------------- STATIONS & TELEMETRY ----------------
   async getStations(): Promise<Station[]> {
     const j = await this.get<any>('stations');
@@ -242,6 +262,34 @@ class ThermoGuardApi {
 
   async joinStation(code: string) {
     return this.post('stations/join', { code: code.trim() });
+  }
+
+  async getGpsHistory(stationId: number): Promise<GpsRoutePoint[]> {
+    const j = await this.get<any>(`stations/${stationId}/gps-history`);
+    const pts = Array.isArray(j.points) ? j.points : [];
+    return pts
+      .map((p: any) => ({
+        lat: Number(p.lat ?? p.latitude ?? 0),
+        lon: Number(p.lon ?? p.lng ?? p.longitude ?? 0),
+        recorded_at: p.recorded_at ?? p.time ?? p.created_at ?? '',
+        temp: p.air_temp ?? p.temp ?? null,
+        tds: p.tds ?? null,
+        speed: p.speed ?? p.gps_speed ?? null,
+      }))
+      .filter((p: GpsRoutePoint) => Math.abs(p.lat) > 0.01 || Math.abs(p.lon) > 0.01);
+  }
+
+  async getStationQr(stationId: number): Promise<StationQrInfo> {
+    return this.get<StationQrInfo>(`stations/${stationId}/qr`);
+  }
+
+  async getStationViewers(stationId: number): Promise<AppUser[]> {
+    const j = await this.get<any>(`stations/${stationId}/viewers`);
+    return (j.viewers || []) as AppUser[];
+  }
+
+  async removeStationViewer(deviceId: number, userId: number) {
+    return this.delete(`stations/${deviceId}/viewers/${userId}`);
   }
 
   async getSeries(deviceId: number, range: '1h' | '6h' | '24h' | '7d' = '6h'): Promise<SeriesPoint[]> {
@@ -628,6 +676,28 @@ class ThermoGuardApi {
 
   async testAlertEmail(email: string) {
     return this.post('users/test-alert-email', { email });
+  }
+
+  // ---------------- FIREBASE PUSH FCM ----------------
+  async getPushStatus(verify = false): Promise<PushStatusInfo> {
+    return this.get<PushStatusInfo>(`push/status${verify ? '?verify=true' : ''}`);
+  }
+
+  async testPush(delay = 0) {
+    return this.post<{
+      ok: boolean;
+      configured: boolean;
+      sent?: number;
+      total?: number;
+      scheduled_in?: number;
+      message?: string;
+    }>(`push/test${delay > 0 ? `?delay=${delay}` : ''}`, {});
+  }
+
+  async configurePush(serviceAccountJson: string) {
+    return this.post<{ ok: boolean; project_id?: string; message?: string }>('push/configure', {
+      service_account_json: serviceAccountJson.trim(),
+    });
   }
 }
 
