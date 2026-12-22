@@ -24,7 +24,7 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> {
+class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   int _tab = 0;
   int _openAlerts = 0;
   int _unreadMessages = 0;
@@ -38,15 +38,33 @@ class _HomeShellState extends State<HomeShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     NotificationService.I.init();
     FcmService.I.registerWithServer();
     _loadReadState();
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _timer?.cancel();
     _poll();
     _timer = Timer.periodic(const Duration(seconds: 4), (_) => _poll());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startPolling();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive || state == AppLifecycleState.hidden) {
+      // Tối ưu pin & 4G: tạm dừng polling khi App ẩn nền (đã có Firebase FCM lo cảnh báo nền)
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     ScaffoldMessenger.of(context).clearSnackBars();
     super.dispose();

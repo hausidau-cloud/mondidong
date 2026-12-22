@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api.dart';
 import '../core/format.dart';
@@ -23,9 +25,10 @@ class HubScreen extends StatefulWidget {
   State<HubScreen> createState() => _HubScreenState();
 }
 
-class _HubScreenState extends State<HubScreen> {
+class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
   List<Station>? _stations;
   String? _error;
+  bool _fromCache = false;
   String _filter = 'all';
   Timer? _timer;
   DateTime? _updated;
@@ -33,14 +36,83 @@ class _HubScreenState extends State<HubScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _loadFromCache();
+    _startPolling();
+  }
+
+  void _startPolling() {
+    _timer?.cancel();
     _load();
     _timer = Timer.periodic(const Duration(seconds: 5), (_) => _load());
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _startPolling();
+    } else if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive || state == AppLifecycleState.hidden) {
+      _timer?.cancel();
+      _timer = null;
+    }
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     super.dispose();
+  }
+
+  Future<void> _loadFromCache() async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final raw = sp.getString('tg_cached_stations_v1');
+      if (raw == null || raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        final list = decoded.whereType<Map<String, dynamic>>().map(Station.fromJson).toList();
+        if (mounted && _stations == null && list.isNotEmpty) {
+          setState(() {
+            _stations = list;
+            _fromCache = true;
+          });
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveCache(List<Station> s) async {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      final payload = s
+          .map((e) => {
+                'id': e.id,
+                'device_code': e.code,
+                'name': e.name,
+                'profile': e.profile,
+                'location': e.location,
+                'description': e.description,
+                'relay_label': e.relayLabel,
+                'relay_mode': e.relayMode,
+                'relay_state': e.relayOn ? 1 : 0,
+                'status': e.status,
+                'online': e.online,
+                'air_temp': e.airTemp,
+                'air_hum': e.airHum,
+                'dew_point': e.dewPoint,
+                'probe_temp': e.probeTemp,
+                'tds': e.tds,
+                'water_quality': e.waterQuality,
+                'light_pct': e.lightPct,
+                'light_raw': e.lightRaw,
+                'rssi': e.rssi,
+                'last_seen': e.lastSeen?.toIso8601String(),
+                'open_alerts': e.openAlerts,
+              })
+          .toList();
+      await sp.setString('tg_cached_stations_v1', jsonEncode(payload));
+    } catch (_) {}
   }
 
   Future<void> _load() async {
@@ -49,14 +121,22 @@ class _HubScreenState extends State<HubScreen> {
       if (!mounted) return;
       if (s.isNotEmpty) {
         NativeBridge.I.updateHomeWidget(s.first);
+        _saveCache(s);
       }
       setState(() {
         _stations = s;
+        _fromCache = false;
         _error = null;
         _updated = DateTime.now();
       });
     } catch (e) {
-      if (mounted) setState(() => _error = e.toString());
+      if (mounted) {
+        setState(() {
+          _error = _stations != null && _stations!.isNotEmpty
+              ? 'Đang mất kết nối tạm thời — hiển thị số liệu lưu gần nhất và tự kết nối lại...'
+              : e.toString();
+        });
+      }
     }
   }
 
@@ -348,6 +428,32 @@ class _HubScreenState extends State<HubScreen> {
                 SizedBox(width: hPad - 4),
               ],
             ),
+            if (_fromCache && _error == null)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(hPad, 2, hPad, 6),
+                sliver: SliverToBoxAdapter(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.accent.withValues(alpha: 0.3)),
+                    ),
+                    child: const Row(
+                      children: [
+                        SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2)),
+                        SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            'Hiển thị dữ liệu lưu gần nhất — đang đồng bộ trực tuyến từ Cloud...',
+                            style: TextStyle(fontSize: 12, color: AppColors.text2),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             if (_error != null)
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hPad, 4, hPad, 8),

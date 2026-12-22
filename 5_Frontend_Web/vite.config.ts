@@ -11,5 +11,15 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          vendor_react: ['react', 'react-dom'],
+          vendor_charts: ['recharts'],
+          vendor_map: ['leaflet'],
+          vendor_icons: ['lucide-react'],
+        },
+      },
+    },
   },
 });

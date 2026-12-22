@@ -8,18 +8,23 @@ import {
   Cpu,
   Database,
   Lock,
+  Mail,
   Pause,
   Play,
+  Power,
   Radio,
   Server,
   ShieldCheck,
   Smartphone,
+  Sparkles,
   Terminal,
   Trash2,
+  Volume2,
   Wifi,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext';
 import { api } from '../lib/api';
+import { triggerDangerVoiceAlert } from '../lib/alertsAudio';
 import { isEsp32Station } from '../types/models';
 import type { PushStatusInfo, Station } from '../types/models';
 
@@ -50,7 +55,7 @@ const ESP32_PINS = [
 ];
 
 export const SystemConsolePage: React.FC = () => {
-  const { stations, serverUrl, lastSyncedAt, toast } = useSession();
+  const { user, isAdmin, stations, serverUrl, lastSyncedAt, toast } = useSession();
   const [selectedNode, setSelectedNode] = useState<Station | null>(stations[0] || null);
   const [pushInfo, setPushInfo] = useState<PushStatusInfo | null>(null);
   const [logs, setLogs] = useState<TelemetryLogLine[]>([]);
@@ -297,6 +302,102 @@ export const SystemConsolePage: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* Admin Defense Live Demo Toolkit (1-Click Hardware + Push + Email + TTS Verification) */}
+      {isAdmin && (
+        <div className="tg-card p-5 border-amber-400/35 bg-gradient-to-r from-amber-500/8 via-[#111926] to-[#0E1622]">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-amber-300" />
+                Bộ Công cụ Trình diễn Bảo vệ Đồ án (Live Defense Demo — Admin)
+              </h3>
+              <p className="text-xs text-slate-400">
+                Kiểm chứng trực tiếp trước hội đồng chỉ bằng 1 chạm: Rơ-le thật trên Pico 2 W, Push FCM khi tắt App, Gmail & Giọng nói TTS
+              </p>
+            </div>
+            <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/40">
+              REAL HARDWARE & CLOUD
+            </span>
+          </div>
+
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <button
+              type="button"
+              onClick={async () => {
+                const st = selectedNode || stations[0];
+                if (!st) return;
+                try {
+                  await api.testActuator(st.station_id ?? st.id, 'misting', 5);
+                  toast(`⚡ Đã kích Rơ-le Phun sương thật trên ${st.name} trong 5 giây!`, 'success');
+                } catch (e: any) {
+                  toast(e?.message || 'Lỗi test Rơ-le', 'error');
+                }
+              }}
+              className="p-3.5 rounded-xl bg-[#141C26] border border-emerald-500/35 hover:border-emerald-400 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-emerald-300">
+                <Power className="w-4 h-4" /> Test Rơ-le Pico (5s)
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">Đóng mạch thật 5 giây qua MQTT rồi tự ngắt</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const res = await api.testPush(5);
+                  toast(res.ok ? '🔔 Sẽ nổ chuông Push FCM sau 5 giây — hãy khóa màn hình điện thoại!' : (res.message || 'Lỗi Push'), res.ok ? 'success' : 'error');
+                } catch (e: any) {
+                  toast(e?.message || 'Lỗi Push FCM', 'error');
+                }
+              }}
+              className="p-3.5 rounded-xl bg-[#141C26] border border-amber-400/35 hover:border-amber-300 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
+                <Bell className="w-4 h-4" /> Test Push FCM (5s)
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">Chứng minh điện thoại nổ chuông khi tắt App</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                const targetEmail = user?.email || 'hausidau@gmail.com';
+                try {
+                  await api.testAlertEmail(targetEmail);
+                  toast(`📧 Đã gửi Email cảnh báo HTML tới ${targetEmail}!`, 'success');
+                } catch (e: any) {
+                  toast(e?.message || 'Lỗi gửi Gmail', 'error');
+                }
+              }}
+              className="p-3.5 rounded-xl bg-[#141C26] border border-sky-400/35 hover:border-sky-300 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-sky-300">
+                <Mail className="w-4 h-4" /> Test Gmail HTML + GPS
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">Gửi thư cảnh báo kèm nút mở Google Maps</div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const st = selectedNode || stations[0];
+                triggerDangerVoiceAlert(
+                  `Cảnh báo trình diễn hệ thống ThermoGuard. ${st?.name || 'Trạm 1'} hiện có nhiệt độ ${st?.air_temp?.toFixed(1) ?? '35'} độ C, hệ thống đang kích hoạt làm mát tự động.`
+                );
+                toast('🔊 Đang phát còi & đọc giọng nói cảnh báo tiếng Việt!', 'info');
+              }}
+              className="p-3.5 rounded-xl bg-[#141C26] border border-rose-400/35 hover:border-rose-300 text-left transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2 text-xs font-bold text-rose-300">
+                <Volume2 className="w-4 h-4" /> Test Còi & Giọng nói TTS
+              </div>
+              <div className="text-[11px] text-slate-400 mt-1">Phát còi Web Audio + đọc cảnh báo tiếng Việt</div>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Live Telemetry & HMAC Packet Console */}
       <div className="tg-card overflow-hidden">
