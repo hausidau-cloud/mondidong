@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '../lib/api';
+import { triggerDangerVoiceAlert } from '../lib/alertsAudio';
 import type { AppUser, Station } from '../types/models';
 
 export interface ToastMsg {
@@ -18,7 +19,11 @@ interface SessionContextType {
   lastSyncedAt: string;
   openAlertsCount: number;
   webNotifyEnabled: boolean;
+  voiceAlertEnabled: boolean;
+  theme: 'dark' | 'light';
   enableWebNotifications: () => Promise<void>;
+  toggleVoiceAlert: () => void;
+  toggleTheme: () => void;
   refreshStations: (silent?: boolean) => Promise<void>;
   login: (serverUrl: string, username: string, password: string) => Promise<void>;
   register: (params: {
@@ -51,7 +56,18 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [webNotifyEnabled, setWebNotifyEnabled] = useState<boolean>(
     () => typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted'
   );
+  const [voiceAlertEnabled, setVoiceAlertEnabled] = useState<boolean>(
+    () => localStorage.getItem('tg_web_voice_alert') !== '0'
+  );
+  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
+    localStorage.getItem('tg_web_theme') === 'light' ? 'light' : 'dark'
+  );
   const prevAlertsRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('light-mode', theme === 'light');
+    localStorage.setItem('tg_web_theme', theme);
+  }, [theme]);
 
   const toast = useCallback((text: string, type: 'success' | 'error' | 'info' = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -91,6 +107,12 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ? `${dangerSt.name}: Phát hiện cảnh báo mới (${dangerSt.air_temp ?? '--'}°C · TDS ${dangerSt.tds ?? '--'} ppm)`
           : `Hệ thống vừa ghi nhận ${alertSum} cảnh báo đang mở!`;
         toast(`⚠️ ${msg}`, 'error');
+        if (voiceAlertEnabled) {
+          const spoken = dangerSt
+            ? `Cảnh báo từ hệ thống ThermoGuard. ${dangerSt.name} đang vượt ngưỡng an toàn. Nhiệt độ ${dangerSt.air_temp?.toFixed(1) ?? ''} độ C.`
+            : `Cảnh báo mới từ hệ thống ThermoGuard. Hiện có ${alertSum} sự cố cần kiểm tra.`;
+          triggerDangerVoiceAlert(spoken);
+        }
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
           try {
             new Notification('⚠️ Cảnh báo ThermoGuard IoT', { body: msg });
@@ -179,6 +201,23 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
+  const toggleVoiceAlert = () => {
+    setVoiceAlertEnabled((prev) => {
+      const next = !prev;
+      localStorage.setItem('tg_web_voice_alert', next ? '1' : '0');
+      toast(next ? 'Đã bật Còi & Giọng nói cảnh báo tiếng Việt!' : 'Đã tắt âm thanh cảnh báo trên Web.', 'info');
+      return next;
+    });
+  };
+
+  const toggleTheme = () => {
+    setTheme((prev) => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      toast(next === 'light' ? 'Đã chuyển sang Giao diện Sáng (Light Mode)' : 'Đã chuyển sang Giao diện Tối (Dark Mode)', 'info');
+      return next;
+    });
+  };
+
   return (
     <SessionContext.Provider
       value={{
@@ -191,7 +230,11 @@ export const SessionProvider: React.FC<{ children: React.ReactNode }> = ({ child
         lastSyncedAt,
         openAlertsCount,
         webNotifyEnabled,
+        voiceAlertEnabled,
+        theme,
         enableWebNotifications,
+        toggleVoiceAlert,
+        toggleTheme,
         refreshStations,
         login,
         register,

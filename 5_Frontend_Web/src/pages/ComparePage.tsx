@@ -1,15 +1,71 @@
-import React, { useMemo, useState } from 'react';
-import { BarChart3 } from 'lucide-react';
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BarChart3, Camera, TrendingUp } from 'lucide-react';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useSession } from '../context/SessionContext';
+import { api } from '../lib/api';
+import { downloadChartAsPng } from '../lib/exportChart';
+import type { SeriesPoint } from '../types/models';
 
 export const ComparePage: React.FC = () => {
-  const { stations } = useSession();
+  const { stations, toast } = useSession();
   const [id1, setId1] = useState<number>(() => stations[0]?.id || 0);
   const [id2, setId2] = useState<number>(() => stations[1]?.id || stations[0]?.id || 0);
+  const [range, setRange] = useState<'1h' | '6h' | '24h' | '7d'>('6h');
+  const [metricKey, setMetricKey] = useState<'air_temp' | 'air_hum' | 'dew_point'>('air_temp');
+  const [series1, setSeries1] = useState<SeriesPoint[]>([]);
+  const [series2, setSeries2] = useState<SeriesPoint[]>([]);
+  const [loadingOverlay, setLoadingOverlay] = useState(false);
+
+  const overlayChartRef = useRef<HTMLDivElement>(null);
+  const barChartRef = useRef<HTMLDivElement>(null);
 
   const s1 = stations.find((s) => s.id === id1) || stations[0];
   const s2 = stations.find((s) => s.id === id2) || stations[1] || stations[0];
+
+  useEffect(() => {
+    if (!s1 || !s2) return;
+    let active = true;
+    setLoadingOverlay(true);
+    Promise.all([
+      api.getSeries(s1.device_id ?? s1.id, range).catch(() => []),
+      api.getSeries(s2.device_id ?? s2.id, range).catch(() => []),
+    ]).then(([p1, p2]) => {
+      if (!active) return;
+      setSeries1(p1);
+      setSeries2(p2);
+      setLoadingOverlay(false);
+    });
+    return () => {
+      active = false;
+    };
+  }, [s1?.id, s2?.id, range]);
+
+  const overlayData = useMemo(() => {
+    if (!s1 || !s2) return [];
+    const maxLen = Math.max(series1.length, series2.length);
+    const out: Record<string, any>[] = [];
+    for (let i = 0; i < maxLen; i++) {
+      const a = series1[i];
+      const b = series2[i];
+      out.push({
+        label: a?.label || b?.label || `#${i + 1}`,
+        s1Val: a ? a[metricKey] : null,
+        s2Val: b ? b[metricKey] : null,
+      });
+    }
+    return out;
+  }, [series1, series2, metricKey, s1, s2]);
 
   const chartData = useMemo(() => {
     if (!s1 || !s2) return [];
@@ -40,19 +96,25 @@ export const ComparePage: React.FC = () => {
             <BarChart3 className="w-5 h-5 text-sky-400" />
             So sánh Đối chiếu Đa Trạm Thời Gian Thực
           </h3>
-          <p className="text-xs text-slate-400 mt-0.5">Đặt song song 2 trạm bất kỳ để đánh giá chênh lệch vi khí hậu</p>
+          <p className="text-xs text-slate-400 mt-0.5">
+            Đặt song song 2 trạm bất kỳ — hỗ trợ biểu đồ đường chồng lớp chuỗi thời gian và đối chiếu tức thời
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
           <select className="tg-input text-xs font-semibold" value={s1?.id} onChange={(e) => setId1(Number(e.target.value))}>
             {stations.map((s) => (
-              <option key={s.id} value={s.id}>Trạm A: {s.name} ({s.device_code || s.id})</option>
+              <option key={s.id} value={s.id}>
+                Trạm A: {s.name} ({s.device_code || s.id})
+              </option>
             ))}
           </select>
           <span className="text-xs font-bold text-slate-500">VS</span>
           <select className="tg-input text-xs font-semibold" value={s2?.id} onChange={(e) => setId2(Number(e.target.value))}>
             {stations.map((s) => (
-              <option key={s.id} value={s.id}>Trạm B: {s.name} ({s.device_code || s.id})</option>
+              <option key={s.id} value={s.id}>
+                Trạm B: {s.name} ({s.device_code || s.id})
+              </option>
             ))}
           </select>
         </div>
@@ -60,8 +122,104 @@ export const ComparePage: React.FC = () => {
 
       {s1 && s2 && (
         <>
-          <div className="tg-card p-5">
-            <h4 className="text-sm font-bold text-white mb-4">Biểu đồ So sánh Trực quan</h4>
+          {/* Overlay Time-Series Line Chart */}
+          <div ref={overlayChartRef} className="tg-card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+              <div>
+                <h4 className="text-sm font-bold text-white flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-teal-400" />
+                  Biểu đồ Đường Chồng lớp Chuỗi Thời gian ({s1.name} vs {s2.name})
+                </h4>
+                <p className="text-xs text-slate-400">
+                  {loadingOverlay ? 'Đang tải dữ liệu đối chiếu...' : `So sánh trực quan diễn biến biến thiên trong ${range}`}
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex rounded-xl bg-[#141C26] border border-slate-700/60 p-1 text-xs">
+                  {(
+                    [
+                      { k: 'air_temp', l: 'Nhiệt độ' },
+                      { k: 'air_hum', l: 'Độ ẩm' },
+                      { k: 'dew_point', l: 'Điểm sương' },
+                    ] as const
+                  ).map((m) => (
+                    <button
+                      key={m.k}
+                      onClick={() => setMetricKey(m.k)}
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                        metricKey === m.k ? 'bg-teal-400 text-[#04131D]' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {m.l}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex rounded-xl bg-[#141C26] border border-slate-700/60 p-1 text-xs">
+                  {(['1h', '6h', '24h', '7d'] as const).map((r) => (
+                    <button
+                      key={r}
+                      onClick={() => setRange(r)}
+                      className={`px-2.5 py-1 rounded-lg font-bold cursor-pointer ${
+                        range === r ? 'bg-sky-500 text-[#04131D]' : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {r}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  onClick={() => {
+                    downloadChartAsPng(overlayChartRef.current, `ThermoGuard_Compare_Overlay_${range}.png`);
+                    toast('Đang tải ảnh biểu đồ chồng lớp PNG!', 'success');
+                  }}
+                  className="p-2 rounded-xl bg-[#141C26] border border-slate-700 text-sky-300 hover:border-sky-400 cursor-pointer"
+                  title="Tải ảnh biểu đồ PNG"
+                >
+                  <Camera className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="h-72 w-full">
+              {overlayData.length === 0 ? (
+                <div className="h-full flex items-center justify-center text-xs text-slate-500">
+                  Chưa có đủ điểm chuỗi thời gian trong khung {range}.
+                </div>
+              ) : (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={overlayData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,178,210,0.1)" />
+                    <XAxis dataKey="label" stroke="#94A3B8" fontSize={11} minTickGap={24} />
+                    <YAxis stroke="#94A3B8" fontSize={11} />
+                    <Tooltip
+                      contentStyle={{ backgroundColor: '#0F151D', border: '1px solid rgba(56,189,248,0.35)', borderRadius: 12 }}
+                    />
+                    <Legend />
+                    <Line type="monotone" dataKey="s1Val" name={`${s1.name} (Trạm A)`} stroke="#38BDF8" strokeWidth={2.4} dot={false} />
+                    <Line type="monotone" dataKey="s2Val" name={`${s2.name} (Trạm B)`} stroke="#FB923C" strokeWidth={2.4} dot={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </div>
+
+          {/* Instant Bar Chart */}
+          <div ref={barChartRef} className="tg-card p-5">
+            <div className="flex items-center justify-between mb-4">
+              <h4 className="text-sm font-bold text-white">Biểu đồ Cột So sánh Giá trị Tức thời</h4>
+              <button
+                onClick={() => {
+                  downloadChartAsPng(barChartRef.current, 'ThermoGuard_Compare_Bar.png');
+                  toast('Đang tải ảnh biểu đồ cột PNG!', 'success');
+                }}
+                className="px-3 py-1.5 rounded-xl bg-[#141C26] border border-slate-700 text-xs font-semibold text-sky-300 hover:border-sky-400 flex items-center gap-1.5 cursor-pointer"
+              >
+                <Camera className="w-3.5 h-3.5" /> Tải ảnh PNG
+              </button>
+            </div>
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={chartData}>
@@ -92,8 +250,12 @@ export const ComparePage: React.FC = () => {
               <tbody className="divide-y divide-slate-800/70 font-mono-num">
                 <tr>
                   <td className="py-3 font-sans text-slate-300">Trạng thái kết nối</td>
-                  <td className="py-3">{s1.online ? 'ONLINE' : 'OFFLINE'} ({s1.status})</td>
-                  <td className="py-3">{s2.online ? 'ONLINE' : 'OFFLINE'} ({s2.status})</td>
+                  <td className="py-3">
+                    {s1.online ? 'ONLINE' : 'OFFLINE'} ({s1.status})
+                  </td>
+                  <td className="py-3">
+                    {s2.online ? 'ONLINE' : 'OFFLINE'} ({s2.status})
+                  </td>
                   <td className="py-3 font-sans text-slate-400">--</td>
                 </tr>
                 <tr>

@@ -98,3 +98,96 @@
 .animate-pulse-ring {
   animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
 }
+
+/* =========================================================================
+ * HIGH-CONTRAST LIGHT MODE (Projector / Classroom Defense Friendly)
+ * ========================================================================= */
+html.light-mode body {
+  background-color: #F1F5F9 !important;
+  color: #0F172A !important;
+}
+html.light-mode .bg-\[\#080C11\],
+html.light-mode .bg-\[\#080C11\]\/85,
+html.light-mode .bg-\[\#0C121A\],
+html.light-mode .bg-\[\#0D131B\],
+html.light-mode .bg-\[\#0B111A\],
+html.light-mode .bg-\[\#0B111A\]\/80,
+html.light-mode .bg-\[\#0B111A\]\/85 {
+  background-color: #FFFFFF !important;
+  color: #0F172A !important;
+}
+html.light-mode .bg-\[\#141C26\],
+html.light-mode .bg-\[\#0F151D\],
+html.light-mode .bg-\[\#101824\],
+html.light-mode .bg-slate-900,
+html.light-mode .bg-slate-900\/80,
+html.light-mode .bg-slate-800 {
+  background-color: #F8FAFC !important;
+  color: #0F172A !important;
+}
+html.light-mode .tg-card {
+  background: #FFFFFF !important;
+  border-color: #CBD5E1 !important;
+  box-shadow: 0 4px 18px rgba(15, 23, 42, 0.06) !important;
+}
+html.light-mode .tg-input {
+  background-color: #FFFFFF !important;
+  border-color: #CBD5E1 !important;
+  color: #0F172A !important;
+}
+html.light-mode .text-white,
+html.light-mode .text-slate-100,
+html.light-mode .text-slate-200 {
+  color: #0F172A !important;
+}
+html.light-mode .text-slate-300 {
+  color: #334155 !important;
+}
+html.light-mode .text-slate-400,
+html.light-mode .text-slate-500 {
+  color: #475569 !important;
+}
+html.light-mode .text-sky-300,
+html.light-mode .text-sky-200 {
+  color: #0284C7 !important;
+}
+html.light-mode .text-teal-300 {
+  color: #0F766E !important;
+}
+html.light-mode .text-emerald-300,
+html.light-mode .text-emerald-200 {
+  color: #047857 !important;
+}
+html.light-mode .text-amber-300,
+html.light-mode .text-amber-200 {
+  color: #B45309 !important;
+}
+html.light-mode .text-rose-300,
+html.light-mode .text-rose-200 {
+  color: #BE123C !important;
+}
+html.light-mode .text-violet-300 {
+  color: #6D28D9 !important;
+}
+html.light-mode .text-cyan-300 {
+  color: #0E7490 !important;
+}
+html.light-mode .text-orange-300 {
+  color: #C2410C !important;
+}
+html.light-mode .border-slate-800,
+html.light-mode .border-slate-800\/80,
+html.light-mode .border-slate-800\/70,
+html.light-mode .border-slate-700,
+html.light-mode .border-slate-700\/70,
+html.light-mode .border-slate-700\/60 {
+  border-color: #E2E8F0 !important;
+}
+html.light-mode .divide-slate-800\/70 > :not(:last-child) {
+  border-color: #E2E8F0 !important;
+}
+html.light-mode .from-\[\#0E1A2B\],
+html.light-mode .from-\[\#0F1B2B\],
+html.light-mode .from-\[\#0F1724\] {
+  background-image: linear-gradient(to right, #EFF6FF, #F8FAFC, #F0FDFA) !important;
+}

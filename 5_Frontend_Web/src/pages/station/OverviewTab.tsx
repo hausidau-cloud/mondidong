@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CalendarDays,
+  Camera,
   CloudSun,
   Cpu,
   Droplets,
@@ -24,6 +25,7 @@ import {
   YAxis,
 } from 'recharts';
 import { api } from '../../lib/api';
+import { downloadChartAsPng } from '../../lib/exportChart';
 import { formatReadingStatus, isEsp32Station } from '../../types/models';
 import type { ReadingRow, SeriesPoint, Station, WeatherInfo } from '../../types/models';
 
@@ -38,6 +40,7 @@ export const OverviewTab: React.FC<Props> = ({ station }) => {
   const [readings, setReadings] = useState<ReadingRow[]>([]);
   const [weather, setWeather] = useState<WeatherInfo | null>(null);
   const [loadingChart, setLoadingChart] = useState(false);
+  const chartBoxRef = useRef<HTMLDivElement>(null);
 
   const devId = station.device_id ?? station.id;
   const esp = isEsp32Station(station);
@@ -320,7 +323,7 @@ export const OverviewTab: React.FC<Props> = ({ station }) => {
       )}
 
       {/* Realtime Interactive Chart with Climate / Water TDS+Light Toggle */}
-      <div className="tg-card p-5">
+      <div ref={chartBoxRef} className="tg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
             <h4 className="text-base font-bold text-white">Biểu đồ Biến thiên Cảm biến Thời gian thực</h4>
@@ -364,6 +367,14 @@ export const OverviewTab: React.FC<Props> = ({ station }) => {
                 </button>
               ))}
             </div>
+
+            <button
+              onClick={() => downloadChartAsPng(chartBoxRef.current, `ThermoGuard_${station.name}_${range}.png`)}
+              title="Tải ảnh biểu đồ PNG"
+              className="p-2 rounded-xl bg-[#141C26] border border-slate-700/60 text-sky-300 hover:border-sky-400 cursor-pointer"
+            >
+              <Camera className="w-4 h-4" />
+            </button>
           </div>
         </div>
 

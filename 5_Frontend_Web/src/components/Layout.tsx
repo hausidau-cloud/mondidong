@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Activity,
   AlertTriangle,
   BarChart3,
   Cpu,
@@ -9,10 +10,17 @@ import {
   Menu,
   MessageSquare,
   Mic,
+  Monitor,
+  Moon,
   RefreshCw,
+  Search,
   Settings,
+  Sun,
   Thermometer,
+  TrendingUp,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext';
@@ -20,9 +28,11 @@ import { useSession } from '../context/SessionContext';
 export type NavKey =
   | 'hub'
   | 'station'
+  | 'analytics'
   | 'map'
   | 'compare'
   | 'alerts'
+  | 'system'
   | 'messages'
   | 'devices'
   | 'staff'
@@ -32,6 +42,8 @@ interface LayoutProps {
   activeNav: NavKey;
   onNavigate: (nav: NavKey) => void;
   onOpenVoice: () => void;
+  onOpenCommand: () => void;
+  onOpenWallboard: () => void;
   pageTitle: string;
   children: React.ReactNode;
 }
@@ -40,17 +52,34 @@ export const Layout: React.FC<LayoutProps> = ({
   activeNav,
   onNavigate,
   onOpenVoice,
+  onOpenCommand,
+  onOpenWallboard,
   pageTitle,
   children,
 }) => {
-  const { user, isAdmin, logout, lastSyncedAt, openAlertsCount, refreshStations, stationsLoading, toasts } = useSession();
+  const {
+    user,
+    isAdmin,
+    logout,
+    lastSyncedAt,
+    openAlertsCount,
+    refreshStations,
+    stationsLoading,
+    voiceAlertEnabled,
+    toggleVoiceAlert,
+    theme,
+    toggleTheme,
+    toasts,
+  } = useSession();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navItems: { key: NavKey; label: string; icon: React.ComponentType<any>; badge?: number; adminOnly?: boolean }[] = [
     { key: 'hub', label: 'Tổng quan Hub', icon: LayoutDashboard },
-    { key: 'map', label: 'Bản đồ GIS & Heatmap', icon: MapPin },
+    { key: 'analytics', label: 'Thống kê & Điện năng', icon: TrendingUp },
+    { key: 'map', label: 'Bản đồ GIS & GPS', icon: MapPin },
     { key: 'compare', label: 'So sánh Đa trạm', icon: BarChart3 },
     { key: 'alerts', label: 'Cảnh báo Sự cố', icon: AlertTriangle, badge: openAlertsCount },
+    { key: 'system', label: 'Live HMAC & Sơ đồ', icon: Activity },
     { key: 'messages', label: 'Trao đổi Nội bộ', icon: MessageSquare },
     { key: 'devices', label: 'Thiết bị Phần cứng', icon: Cpu, adminOnly: true },
     { key: 'staff', label: 'Nhân sự & Phân quyền', icon: Users, adminOnly: true },
@@ -102,8 +131,19 @@ export const Layout: React.FC<LayoutProps> = ({
         })}
       </nav>
 
-      {/* Voice AI CTA in sidebar */}
-      <div className="p-3 border-t border-slate-800/80 space-y-3">
+      {/* Bottom Actions: TV Wallboard + Voice AI + User */}
+      <div className="p-3 border-t border-slate-800/80 space-y-2.5">
+        <button
+          onClick={() => {
+            onOpenWallboard();
+            setMobileOpen(false);
+          }}
+          className="w-full py-2 px-3 rounded-xl bg-[#141C26] border border-slate-700/70 text-slate-200 text-xs font-semibold flex items-center justify-center gap-2 hover:border-sky-400/50 hover:text-sky-300 transition cursor-pointer"
+        >
+          <Monitor className="w-4 h-4 text-teal-400" />
+          Chế độ TV Phòng điều hành
+        </button>
+
         <button
           onClick={() => {
             onOpenVoice();
@@ -165,14 +205,53 @@ export const Layout: React.FC<LayoutProps> = ({
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h2 className="text-lg font-bold text-white truncate">{pageTitle}</h2>
+            <h2 className="text-base lg:text-lg font-bold text-white truncate">{pageTitle}</h2>
           </div>
 
-          <div className="flex items-center gap-2.5">
-            <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-medium">
+          <div className="flex items-center gap-2">
+            {/* Command Palette Shortcut Button */}
+            <button
+              onClick={onOpenCommand}
+              title="Tìm nhanh & Ra lệnh (Ctrl+K / Cmd+K)"
+              className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#141C26] border border-slate-700/70 text-slate-400 hover:text-sky-300 hover:border-sky-400/50 text-xs transition cursor-pointer"
+            >
+              <Search className="w-3.5 h-3.5" />
+              <span>Tìm nhanh...</span>
+              <kbd className="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono-num text-slate-300">⌘K</kbd>
+            </button>
+
+            <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-xs font-medium">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
               <span>Đồng bộ App · {lastSyncedAt || 'Live'}</span>
             </div>
+
+            <button
+              onClick={onOpenWallboard}
+              title="Mở Chế độ TV Phòng điều hành toàn màn hình"
+              className="p-2 rounded-xl bg-[#141C26] border border-slate-700/60 text-teal-300 hover:border-teal-400/50 transition cursor-pointer"
+            >
+              <Monitor className="w-4 h-4" />
+            </button>
+
+            <button
+              onClick={toggleVoiceAlert}
+              title={voiceAlertEnabled ? 'Đang bật còi & giọng nói cảnh báo' : 'Đang tắt âm thanh cảnh báo'}
+              className={`p-2 rounded-xl border transition cursor-pointer ${
+                voiceAlertEnabled
+                  ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-300'
+                  : 'bg-[#141C26] border-slate-700/60 text-slate-400'
+              }`}
+            >
+              {voiceAlertEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
+            </button>
+
+            <button
+              onClick={toggleTheme}
+              title={theme === 'dark' ? 'Chuyển sang Giao diện Sáng (Light Mode)' : 'Chuyển sang Giao diện Tối (Dark Mode)'}
+              className="p-2 rounded-xl bg-[#141C26] border border-slate-700/60 text-amber-300 hover:border-amber-400/50 transition cursor-pointer"
+            >
+              {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
 
             <button
               onClick={onOpenVoice}

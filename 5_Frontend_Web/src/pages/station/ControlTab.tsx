@@ -93,8 +93,10 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
   const [schedules, setSchedules] = useState<RelaySchedule[]>([]);
   const [busy, setBusy] = useState(false);
 
-  // Countdown form
+  // Countdown & Daily Schedule form
+  const [schedTab, setSchedTab] = useState<'COUNTDOWN' | 'DAILY'>('COUNTDOWN');
   const [cdMinutes, setCdMinutes] = useState(15);
+  const [dailyTime, setDailyTime] = useState('07:00');
   const [cdMode, setCdMode] = useState<'OFF' | 'ON' | 'AUTO'>('OFF');
 
   // 3-Step Simplified Automation Form
@@ -208,8 +210,27 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
   const handleCreateSchedule = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      await api.createSchedule(stId, cdMinutes, cdMode);
-      toast(`Đã hẹn giờ sau ${cdMinutes} phút → ${cdMode}`, 'success');
+      if (schedTab === 'COUNTDOWN') {
+        await api.createSchedule(stId, cdMinutes, cdMode);
+        toast(`Đã hẹn giờ sau ${cdMinutes} phút → ${cdMode}`, 'success');
+      } else {
+        const [hh, mm] = dailyTime.split(':').map((n) => parseInt(n, 10) || 0);
+        const now = new Date();
+        const target = new Date(now);
+        target.setHours(hh, mm, 0, 0);
+        if (target.getTime() <= now.getTime()) {
+          target.setDate(target.getDate() + 1);
+        }
+        const diffMins = Math.max(1, Math.round((target.getTime() - now.getTime()) / 60000));
+        await api.post('control/schedule', {
+          station_id: stId,
+          minutes: diffMins,
+          target_mode: cdMode,
+          type: 'DAILY',
+          time_of_day: dailyTime,
+        });
+        toast(`Đã đặt lịch cố định ${dailyTime} hàng ngày → ${cdMode} (còn ${diffMins} phút)!`, 'success');
+      }
       await loadAll();
     } catch (err: any) {
       toast(err?.message || 'Lỗi tạo hẹn giờ', 'error');
@@ -806,27 +827,61 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
           </div>
         </div>
 
-        {/* Countdown Scheduler */}
+        {/* Countdown & Daily Scheduler */}
         <div className="xl:col-span-4 tg-card p-5">
           <h4 className="text-base font-bold text-white flex items-center gap-2 mb-1">
             <Clock className="w-5 h-5 text-violet-400" />
-            Hẹn giờ Đếm ngược Rơ-le
+            Hẹn giờ Đếm ngược & Lịch Hàng ngày
           </h4>
-          <p className="text-xs text-slate-400 mb-4">Tự động chuyển trạng thái Rơ-le sau số phút định sẵn.</p>
+          <p className="text-xs text-slate-400 mb-3">Tự động chuyển trạng thái Rơ-le theo số phút hoặc giờ cố định.</p>
+
+          <div className="flex p-1 rounded-xl bg-[#141C26] border border-slate-800 mb-3 text-xs font-bold">
+            <button
+              type="button"
+              onClick={() => setSchedTab('COUNTDOWN')}
+              className={`flex-1 py-1.5 rounded-lg cursor-pointer ${
+                schedTab === 'COUNTDOWN' ? 'bg-violet-500 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Đếm ngược
+            </button>
+            <button
+              type="button"
+              onClick={() => setSchedTab('DAILY')}
+              className={`flex-1 py-1.5 rounded-lg cursor-pointer ${
+                schedTab === 'DAILY' ? 'bg-violet-500 text-white' : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              Giờ cố định (Daily)
+            </button>
+          </div>
 
           <form onSubmit={handleCreateSchedule} className="space-y-3 mb-5">
             <div className="grid grid-cols-2 gap-2.5">
-              <div>
-                <label className="text-xs text-slate-400 block mb-1">Số phút</label>
-                <input
-                  type="number"
-                  min={1}
-                  max={720}
-                  className="tg-input w-full font-mono-num"
-                  value={cdMinutes}
-                  onChange={(e) => setCdMinutes(Number(e.target.value))}
-                />
-              </div>
+              {schedTab === 'COUNTDOWN' ? (
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Số phút</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={720}
+                    className="tg-input w-full font-mono-num"
+                    value={cdMinutes}
+                    onChange={(e) => setCdMinutes(Number(e.target.value))}
+                  />
+                </div>
+              ) : (
+                <div>
+                  <label className="text-xs text-slate-400 block mb-1">Giờ kích hoạt</label>
+                  <input
+                    type="time"
+                    className="tg-input w-full font-mono-num"
+                    value={dailyTime}
+                    onChange={(e) => setDailyTime(e.target.value)}
+                    required
+                  />
+                </div>
+              )}
               <div>
                 <label className="text-xs text-slate-400 block mb-1">Chuyển sang</label>
                 <select className="tg-input w-full" value={cdMode} onChange={(e) => setCdMode(e.target.value as any)}>
@@ -836,27 +891,48 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
                 </select>
               </div>
             </div>
-            <div className="flex gap-1.5">
-              {[5, 15, 30, 60].map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => setCdMinutes(m)}
-                  className={`flex-1 py-1 rounded-lg text-[11px] font-mono-num border cursor-pointer ${
-                    cdMinutes === m
-                      ? 'bg-violet-500/20 border-violet-400/50 text-violet-200 font-bold'
-                      : 'bg-[#141C26] border-slate-800 text-slate-400'
-                  }`}
-                >
-                  {m}p
-                </button>
-              ))}
-            </div>
+
+            {schedTab === 'COUNTDOWN' ? (
+              <div className="flex gap-1.5">
+                {[5, 15, 30, 60].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setCdMinutes(m)}
+                    className={`flex-1 py-1 rounded-lg text-[11px] font-mono-num border cursor-pointer ${
+                      cdMinutes === m
+                        ? 'bg-violet-500/20 border-violet-400/50 text-violet-200 font-bold'
+                        : 'bg-[#141C26] border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {m}p
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <div className="flex gap-1.5">
+                {['06:30', '07:00', '12:00', '17:30'].map((tm) => (
+                  <button
+                    key={tm}
+                    type="button"
+                    onClick={() => setDailyTime(tm)}
+                    className={`flex-1 py-1 rounded-lg text-[11px] font-mono-num border cursor-pointer ${
+                      dailyTime === tm
+                        ? 'bg-violet-500/20 border-violet-400/50 text-violet-200 font-bold'
+                        : 'bg-[#141C26] border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {tm}
+                  </button>
+                ))}
+              </div>
+            )}
+
             <button
               type="submit"
               className="w-full py-2.5 rounded-xl bg-violet-500 text-white font-bold text-xs hover:bg-violet-400 cursor-pointer"
             >
-              Đặt lịch đếm ngược
+              {schedTab === 'COUNTDOWN' ? 'Đặt lịch đếm ngược' : `Đặt lịch ${dailyTime} hàng ngày`}
             </button>
           </form>
 

@@ -1,10 +1,14 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { SessionProvider, useSession } from './context/SessionContext';
 import { Layout, type NavKey } from './components/Layout';
 import { VoiceControlModal } from './components/VoiceControlModal';
+import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { LoginPage } from './pages/LoginPage';
 import { HubPage } from './pages/HubPage';
 import { StationDetailPage } from './pages/StationDetailPage';
+import { AnalyticsPage } from './pages/AnalyticsPage';
+import { SystemConsolePage } from './pages/SystemConsolePage';
+import { WallboardPage } from './pages/WallboardPage';
 import { MapPage } from './pages/MapPage';
 import { ComparePage } from './pages/ComparePage';
 import { AlertsPage } from './pages/AlertsPage';
@@ -18,6 +22,20 @@ const Shell: React.FC = () => {
   const [activeStationId, setActiveStationId] = useState<number | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voiceStation, setVoiceStation] = useState<Station | null>(null);
+  const [cmdOpen, setCmdOpen] = useState(false);
+  const [wallboardOpen, setWallboardOpen] = useState(false);
+
+  // Global Ctrl+K / Cmd+K Command Palette Shortcut
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCmdOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   if (!ready) {
     return (
@@ -39,9 +57,11 @@ const Shell: React.FC = () => {
   const titleMap: Record<NavKey, string> = {
     hub: 'Tổng quan Trạm Giám sát (Hub)',
     station: 'Chi tiết Trạm Giám sát IoT',
-    map: 'Bản đồ GIS & Lớp Nhiệt độ Heatmap',
+    analytics: 'Thống kê Hiệu suất, Điện năng & Báo cáo Tổng hợp',
+    map: 'Bản đồ GIS, Heatmap & Lộ trình GPS',
     compare: 'So sánh Đối chiếu Đa Trạm',
     alerts: 'Trung tâm Cảnh báo Sự cố',
+    system: 'Live Telemetry, Bảo mật HMAC & Sơ đồ Mạng IoT',
     messages: 'Trao đổi Nội bộ & Hiện trường',
     devices: 'Quản lý Thiết bị Phần cứng',
     staff: 'Quản lý Nhân sự & Phân quyền',
@@ -60,6 +80,8 @@ const Shell: React.FC = () => {
           setVoiceStation(null);
           setVoiceOpen(true);
         }}
+        onOpenCommand={() => setCmdOpen(true)}
+        onOpenWallboard={() => setWallboardOpen(true)}
         pageTitle={titleMap[nav]}
       >
         {nav === 'hub' && <HubPage onSelectStation={openStation} />}
@@ -73,9 +95,11 @@ const Shell: React.FC = () => {
             }}
           />
         )}
+        {nav === 'analytics' && <AnalyticsPage />}
         {nav === 'map' && <MapPage onSelectStation={openStation} />}
         {nav === 'compare' && <ComparePage />}
         {nav === 'alerts' && <AlertsPage />}
+        {nav === 'system' && <SystemConsolePage />}
         {nav === 'messages' && <MessagesPage />}
         {nav === 'devices' && <DevicesPage />}
         {nav === 'staff' && <StaffPage />}
@@ -87,6 +111,23 @@ const Shell: React.FC = () => {
         onClose={() => setVoiceOpen(false)}
         defaultStation={voiceStation}
       />
+
+      <CommandPaletteModal
+        open={cmdOpen}
+        onClose={() => setCmdOpen(false)}
+        onNavigate={(next) => {
+          setNav(next);
+          if (next !== 'station') setActiveStationId(null);
+        }}
+        onSelectStation={openStation}
+        onOpenVoice={() => {
+          setVoiceStation(null);
+          setVoiceOpen(true);
+        }}
+        onOpenWallboard={() => setWallboardOpen(true)}
+      />
+
+      <WallboardPage open={wallboardOpen} onClose={() => setWallboardOpen(false)} />
     </>
   );
 };
