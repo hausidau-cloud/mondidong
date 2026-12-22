@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 
 import '../core/api.dart';
 import '../core/format.dart';
+import '../core/native_bridge.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../widgets/charts.dart';
 import '../widgets/common.dart';
 import '../widgets/qr_dialogs.dart';
 import '../widgets/weather_card.dart';
+import 'analytics_screen.dart';
 import 'comparison_screen.dart';
 import 'station/station_screen.dart';
 
@@ -45,6 +47,9 @@ class _HubScreenState extends State<HubScreen> {
     try {
       final s = await Session.I.stations();
       if (!mounted) return;
+      if (s.isNotEmpty) {
+        NativeBridge.I.updateHomeWidget(s.first);
+      }
       setState(() {
         _stations = s;
         _error = null;
@@ -320,6 +325,12 @@ class _HubScreenState extends State<HubScreen> {
                 ],
               ),
               actions: [
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: 'Thống kê Điện năng kWh & Giờ nóng',
+                  icon: const Icon(Icons.insights_rounded, color: AppColors.ok),
+                  onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AnalyticsScreen())),
+                ),
                 IconButton(
                   visualDensity: VisualDensity.compact,
                   tooltip: 'So sánh Đối chiếu Đa trạm',

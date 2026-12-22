@@ -45,6 +45,18 @@
         <meta-data
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="thermoguard_alerts_v1" />
+        <!-- Widget ngoai man hinh chinh Android hien thi nhiet do, do am, TDS truc tiep -->
+        <receiver
+            android:name=".ThermoGuardWidgetProvider"
+            android:exported="true"
+            android:label="ThermoGuard Trạm IoT">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/thermoguard_widget_info" />
+        </receiver>
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

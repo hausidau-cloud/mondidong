@@ -181,19 +181,20 @@ class _MessagesScreenState extends State<MessagesScreen> {
     try {
       final XFile? file = await _picker.pickImage(
         source: source,
-        maxWidth: 800,
-        maxHeight: 800,
-        imageQuality: 70,
+        maxWidth: 720,
+        maxHeight: 720,
+        imageQuality: 55,
       );
       if (file == null) return;
       final bytes = await file.readAsBytes();
+      final sizeKb = (bytes.length / 1024).round();
       final base64String = 'data:image/jpeg;base64,${base64Encode(bytes)}';
       setState(() {
         _attachedImageBase64 = base64String;
       });
       HapticFeedback.mediumImpact();
       if (mounted) {
-        toast(context, 'Đã đính kèm ảnh hiện trường');
+        toast(context, 'Đã nén & đính kèm ảnh hiện trường ($sizeKb KB)');
       }
     } catch (e) {
       if (mounted) {

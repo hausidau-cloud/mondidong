@@ -4,8 +4,10 @@ import 'package:local_auth/local_auth.dart';
 import '../core/api.dart';
 import '../core/fcm_service.dart';
 import '../core/format.dart';
+import '../core/native_bridge.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
+import 'analytics_screen.dart';
 import 'devices_screen.dart';
 import 'staff_screen.dart';
 
@@ -165,6 +167,44 @@ class SettingsScreen extends StatelessWidget {
                       final msg = await FcmService.I.sendTest();
                       if (context.mounted) toast(context, msg);
                     },
+                  ),
+                  const Divider(),
+                  StatefulBuilder(
+                    builder: (ctx, setS) => SwitchListTile(
+                      secondary: const Icon(Icons.record_voice_over_rounded, color: AppColors.warn),
+                      title: const Text('Rung SOS & Đọc cảnh báo Tiếng Việt'),
+                      subtitle: const Text('Tự rung SOS và đọc to khi có trạm vượt ngưỡng', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                      value: NativeBridge.I.ttsEnabled,
+                      onChanged: (v) async {
+                        await NativeBridge.I.setTtsEnabled(v);
+                        setS(() {});
+                        if (v) {
+                          NativeBridge.I.triggerDangerVoiceAndSos('Đã bật chế độ rung SOS và đọc cảnh báo tiếng Việt.');
+                        }
+                      },
+                    ),
+                  ),
+                  const Divider(),
+                  ListenableBuilder(
+                    listenable: ThemeController.I,
+                    builder: (ctx, _) => SwitchListTile(
+                      secondary: Icon(
+                        ThemeController.I.isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
+                        color: AppColors.accent,
+                      ),
+                      title: Text(ThemeController.I.isDark ? 'Giao diện Tối (Dark Mode)' : 'Giao diện Sáng (Light Mode)'),
+                      subtitle: const Text('Chuyển nhanh sang nền sáng khi xem ngoài trời nắng', style: TextStyle(color: AppColors.muted, fontSize: 12)),
+                      value: !ThemeController.I.isDark,
+                      onChanged: (_) => ThemeController.I.toggle(),
+                    ),
+                  ),
+                  const Divider(),
+                  ListTile(
+                    leading: const Icon(Icons.insights_rounded, color: AppColors.ok),
+                    title: const Text('Thống kê Điện năng (kWh) & Giờ nóng'),
+                    subtitle: const Text('Xem bản đồ nhiệt 24h, ước tính điện năng và phân loại sự cố', style: TextStyle(color: AppColors.muted, fontSize: 12.5)),
+                    trailing: const Icon(Icons.chevron_right_rounded),
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const AnalyticsScreen())),
                   ),
                   const Divider(),
                   ListTile(

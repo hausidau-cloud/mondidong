@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 import 'core/api.dart';
+import 'core/native_bridge.dart';
 import 'core/theme.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
@@ -22,6 +23,8 @@ void main() async {
     systemNavigationBarColor: AppColors.surface,
   ));
   Session.I.load();
+  await ThemeController.I.load();
+  await NativeBridge.I.loadPrefs();
   runApp(const ThermoGuardApp());
 }
 
@@ -30,13 +33,16 @@ class ThermoGuardApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-      title: 'ThermoGuard',
-      debugShowCheckedModeBanner: false,
-      theme: buildTheme(),
-      darkTheme: buildTheme(),
-      themeMode: ThemeMode.dark,
-      home: const AuthGate(),
+    return ListenableBuilder(
+      listenable: ThemeController.I,
+      builder: (context, _) => MaterialApp(
+        title: 'ThermoGuard',
+        debugShowCheckedModeBanner: false,
+        theme: buildLightTheme(),
+        darkTheme: buildTheme(),
+        themeMode: ThemeController.I.mode,
+        home: const AuthGate(),
+      ),
     );
   }
 }

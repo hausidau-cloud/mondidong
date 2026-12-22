@@ -580,6 +580,78 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
     }
   }
 
+  Future<void> _setDailySchedule(TimeOfDay tod, String mode) async {
+    setState(() => _busy = true);
+    try {
+      final now = DateTime.now();
+      var target = DateTime(now.year, now.month, now.day, tod.hour, tod.minute);
+      if (!target.isAfter(now)) {
+        target = target.add(const Duration(days: 1));
+      }
+      final diffMins = target.difference(now).inMinutes.clamp(1, 1440);
+      final hh = tod.hour.toString().padLeft(2, '0');
+      final mm = tod.minute.toString().padLeft(2, '0');
+      await Session.I.post('control/schedule', {
+        'station_id': widget.station.id,
+        'minutes': diffMins,
+        'target_mode': mode,
+        'type': 'DAILY',
+        'time_of_day': '$hh:$mm',
+      });
+      if (mounted) {
+        toast(context, '⏰ Đã đặt lịch hàng ngày $hh:$mm → $mode');
+        _loadSchedules();
+      }
+    } catch (e) {
+      if (mounted) toast(context, e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _pickCustomDailySchedule() async {
+    final picked = await showTimePicker(
+      context: context,
+      initialTime: const TimeOfDay(hour: 7, minute: 0),
+      helpText: 'Chọn giờ kích hoạt hàng ngày',
+    );
+    if (picked == null || !mounted) return;
+    final mode = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: AppColors.surface,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(18))),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Padding(
+              padding: EdgeInsets.all(14),
+              child: Text('Chọn thao tác tại giờ đã đặt', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+            ),
+            ListTile(
+              leading: const Icon(Icons.flash_on_rounded, color: AppColors.ok),
+              title: const Text('BẬT thiết bị / Phun sương (ON)'),
+              onTap: () => Navigator.pop(ctx, 'ON'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.power_settings_new_rounded, color: AppColors.danger),
+              title: const Text('TẮT thiết bị (OFF)'),
+              onTap: () => Navigator.pop(ctx, 'OFF'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.auto_mode_rounded, color: AppColors.accent),
+              title: const Text('Chuyển về TỰ ĐỘNG (AUTO)'),
+              onTap: () => Navigator.pop(ctx, 'AUTO'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (mode != null && mounted) {
+      await _setDailySchedule(picked, mode);
+    }
+  }
+
   Future<void> _cancelSchedule(int id) async {
     try {
       await Session.I.cancelRelaySchedule(id);
@@ -1470,6 +1542,33 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
               avatar: const Icon(Icons.flash_on_rounded, size: 16, color: AppColors.ok),
               label: const Text('Bật sau 15p'),
               onPressed: _busy ? null : () => _setCountdown(15, 'ON'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        const Text(
+          'Lịch cố định hàng ngày (Daily Schedule)',
+          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.accent),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            ActionChip(
+              avatar: const Icon(Icons.wb_sunny_outlined, size: 15, color: AppColors.ok),
+              label: const Text('07:00 Bật'),
+              onPressed: _busy ? null : () => _setDailySchedule(const TimeOfDay(hour: 7, minute: 0), 'ON'),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.nights_stay_outlined, size: 15, color: AppColors.danger),
+              label: const Text('17:30 Tắt'),
+              onPressed: _busy ? null : () => _setDailySchedule(const TimeOfDay(hour: 17, minute: 30), 'OFF'),
+            ),
+            ActionChip(
+              avatar: const Icon(Icons.schedule_rounded, size: 15, color: AppColors.accent),
+              label: const Text('Chọn giờ...'),
+              onPressed: _busy ? null : _pickCustomDailySchedule,
             ),
           ],
         ),

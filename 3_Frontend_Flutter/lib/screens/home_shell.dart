@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/api.dart';
 import '../core/fcm_service.dart';
+import '../core/native_bridge.dart';
 import '../core/notification_service.dart';
 import '../core/theme.dart';
 import '../widgets/common.dart';
@@ -93,7 +94,14 @@ class _HomeShellState extends State<HomeShell> {
         if (fresh.isNotEmpty && Session.I.loggedIn) {
           final r = fresh.first;
           final danger = r.level == 'DANGER';
-          HapticFeedback.heavyImpact();
+          if (danger) {
+            NativeBridge.I.triggerDangerVoiceAndSos(
+              'Cảnh báo khẩn cấp từ hệ thống ThermoGuard. ${r.deviceName}: ${r.message}',
+            );
+          } else {
+            HapticFeedback.heavyImpact();
+            NativeBridge.I.speakVietnamese('Cảnh báo tại ${r.deviceName}. ${r.message}');
+          }
           NotificationService.I.showAlert(
             id: r.id,
             title: '${danger ? "🚨 KHẨN CẤP" : "⚠️ CẢNH BÁO"}: ${r.deviceName}',

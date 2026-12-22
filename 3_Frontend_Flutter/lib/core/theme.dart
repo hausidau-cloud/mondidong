@@ -167,3 +167,94 @@ ThemeData buildTheme() {
     ),
   );
 }
+
+ThemeData buildLightTheme() {
+  const lightBg = Color(0xFFF1F5F9);
+  const lightSurface = Color(0xFFFFFFFF);
+  const lightSurface2 = Color(0xFFF8FAFC);
+  const lightText = Color(0xFF0F172A);
+  const lightText2 = Color(0xFF475569);
+  const lightBorder = Color(0xFFCBD5E1);
+  const primaryBlue = Color(0xFF0284C7);
+
+  final scheme = ColorScheme.fromSeed(
+    seedColor: primaryBlue,
+    brightness: Brightness.light,
+  ).copyWith(
+    primary: primaryBlue,
+    onPrimary: Colors.white,
+    secondary: const Color(0xFF0F766E),
+    surface: lightSurface,
+    onSurface: lightText,
+    error: AppColors.danger,
+    outline: lightBorder,
+  );
+
+  OutlineInputBorder ob(Color c, [double w = 1]) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(12),
+        borderSide: BorderSide(color: c, width: w),
+      );
+
+  return ThemeData(
+    useMaterial3: true,
+    brightness: Brightness.light,
+    colorScheme: scheme,
+    scaffoldBackgroundColor: lightBg,
+    splashFactory: InkSparkle.splashFactory,
+    appBarTheme: const AppBarTheme(
+      backgroundColor: lightBg,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 0,
+      foregroundColor: lightText,
+      titleTextStyle: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: lightText, letterSpacing: -0.3),
+    ),
+    cardTheme: CardThemeData(
+      color: lightSurface,
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: lightBorder),
+      ),
+    ),
+    dividerTheme: const DividerThemeData(color: lightBorder, space: 1, thickness: 1),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: lightSurface2,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      border: ob(lightBorder),
+      enabledBorder: ob(lightBorder),
+      focusedBorder: ob(primaryBlue, 1.6),
+      labelStyle: const TextStyle(color: lightText2),
+      hintStyle: const TextStyle(color: Color(0xFF64748B)),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 48),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        textStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+      ),
+    ),
+    navigationBarTheme: NavigationBarThemeData(
+      backgroundColor: lightSurface,
+      indicatorColor: primaryBlue.withValues(alpha: 0.14),
+      surfaceTintColor: Colors.transparent,
+      height: 68,
+      labelTextStyle: WidgetStateProperty.resolveWith(
+        (s) => TextStyle(
+          fontSize: 12,
+          fontWeight: s.contains(WidgetState.selected) ? FontWeight.w700 : FontWeight.w500,
+          color: s.contains(WidgetState.selected) ? primaryBlue : lightText2,
+        ),
+      ),
+      iconTheme: WidgetStateProperty.resolveWith(
+        (s) => IconThemeData(color: s.contains(WidgetState.selected) ? primaryBlue : lightText2),
+      ),
+    ),
+    textTheme: const TextTheme(
+      bodyMedium: TextStyle(color: lightText),
+      bodySmall: TextStyle(color: lightText2),
+    ),
+  );
+}
