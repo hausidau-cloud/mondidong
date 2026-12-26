@@ -274,14 +274,17 @@ wifi_ssid = "None"
 
 def oled_msg(title, l1="", l2="", l3=""):
     if not oled: return
-    oled.fill(0)
-    oled.rect(0, 0, 128, 64, 1)
-    oled.fill_rect(1, 1, 126, 12, 1)
-    oled.text(title, 8, 3, 0)
-    if l1: oled.text(l1, 6, 20, 1)
-    if l2: oled.text(l2, 6, 35, 1)
-    if l3: oled.text(l3, 6, 48, 1)
-    oled.show()
+    try:
+        oled.fill(0)
+        oled.rect(0, 0, 128, 64, 1)
+        oled.fill_rect(1, 1, 126, 12, 1)
+        oled.text(title[:14], 8, 3, 0)
+        if l1: oled.text(str(l1)[:14], 6, 20, 1)
+        if l2: oled.text(str(l2)[:14], 6, 35, 1)
+        if l3: oled.text(str(l3)[:14], 6, 48, 1)
+        oled.show()
+    except Exception:
+        pass
 
 def connect_wifi_auto():
     global wifi_connected, wifi_ip, wifi_ssid
@@ -842,6 +845,7 @@ def send_to_backend():
 
     r = None
     try:
+        gc.collect()
         r = requests.post(
             INGEST_URL,
             json=body,
@@ -1020,7 +1024,9 @@ class SimpleMqttCmd:
             return
         try:
             if time.ticks_diff(now, self.last_ping) > 25000:
+                self.sock.settimeout(1.5)
                 self.sock.sendall(b"\xc0\x00")
+                self.sock.setblocking(False)
                 self.last_ping = now
             data = self.sock.recv(512)
             if data is None:
@@ -1040,8 +1046,11 @@ class SimpleMqttCmd:
                     if (data[0] & 0x06) > 0: pstart += 2
                     payload_txt = data[pstart:].decode("utf-8", "ignore")
                     self._handle_cmd(payload_txt)
-        except OSError:
-            pass
+        except OSError as e:
+            err = e.args[0] if e.args else 0
+            # Chi bo qua EAGAIN(11) / ETIMEDOUT(110); cac loi mat ket noi khac phai dong socket tranh ro ri RAM
+            if err not in (11, 110):
+                self.close()
         except Exception:
             self.close()
 
@@ -1154,8 +1163,11 @@ def draw_oled(blink=False):
     else:
         footer = state.get("connected_ssid") or "Pico 2 W Online"
 
-    o.text(footer[:16], 0, 52, 1)
-    o.show()
+    try:
+        o.text(footer[:16], 0, 52, 1)
+        o.show()
+    except Exception:
+        pass
 
 # ==============================================================
 # 10. VONG LAP CHINH (MAIN EVENT LOOP)
@@ -1174,70 +1186,82 @@ def main():
     blink = False
 
     while True:
-        now = time.ticks_ms()
+        try:
+            now = time.ticks_ms()
 
-        # 0. Doc du lieu GPS tu UART0 khong chan (non-blocking) & Kiem tra lenh MQTT Real-time
-        poll_gps()
-        mqtt_cmd.poll()
+            # 0. Doc du lieu GPS tu UART0 khong chan (non-blocking) & Kiem tra lenh MQTT Real-time
+            poll_gps()
+            mqtt_cmd.poll()
 
-        # 1. Tu dong thu lai ket noi Wi-Fi neu mat mang
-        if not wlan.isconnected() and time.ticks_diff(now, last_wifi_retry) > 10000:
-            last_wifi_retry = now
-            connect_wifi_auto()
-            if wlan.isconnected():
+            # 1. Tu dong thu lai ket noi Wi-Fi neu mat mang
+            if not wlan.isconnected() and time.ticks_diff(now, last_wifi_retry) > 10000:
+                last_wifi_retry = now
+                mqtt_cmd.close()
+                connect_wifi_auto()
+                if wlan.isconnected():
+                    sync_time()
+
+            # 2. Dong bo lai gio moi 30 phut
+            if wlan.isconnected() and time.ticks_diff(now, last_sync) > 1800000:
+                last_sync = now
                 sync_time()
 
-        # 2. Dong bo lai gio moi 30 phut
-        if wlan.isconnected() and time.ticks_diff(now, last_sync) > 1800000:
-            last_sync = now
-            sync_time()
+            # 2.1 Dinh ky cap nhat lai vi tri moi 30 phut hoac khi chua co toa do
+            if wlan.isconnected() and (state["lat"] is None or time.ticks_diff(now, last_gps_update) > 1800000):
+                last_gps_update = now
+                resolve_auto_location()
 
-        # 2.1 Dinh ky cap nhat lai vi tri moi 30 phut hoac khi chua co toa do
-        if wlan.isconnected() and (state["lat"] is None or time.ticks_diff(now, last_gps_update) > 1800000):
-            last_gps_update = now
-            resolve_auto_location()
+            # 3. Doc cam bien moi 400ms (nhanh, muot)
+            if time.ticks_diff(now, last_read) >= 400:
+                last_read = now
+                poll_sensors()
 
-        # 3. Doc cam bien moi 400ms (nhanh, muot)
-        if time.ticks_diff(now, last_read) >= 400:
-            last_read = now
-            poll_sensors()
+                # Neu mat ket noi server -> chay che do tu tri cuc bo
+                if state["offline"] or state["mode"] == "AUTO":
+                    local_control()
 
-            # Neu mat ket noi server -> chay che do tu tri cuc bo
-            if state["offline"] or state["mode"] == "AUTO":
-                local_control()
+                draw_oled(blink)
 
-            draw_oled(blink)
+            # 4. Gui so lieu len Backend C# theo chu ky (mac dinh 3s)
+            if time.ticks_diff(now, last_send) >= state["interval"] * 1000:
+                last_send = now
+                poll_gps()
+                ok = send_to_backend()
+                poll_gps()
+                if ok:
+                    last_ok = time.ticks_ms()
+                    state["offline"] = False
+                    print(">> [SEND OK] Air={:.1f}C {}% | Probe={}C | TDS={}p | Light={}% | Relay={} ({})".format(
+                        state["air_t"] or 0, state["air_h"] or 0, state["probe"] or 0, state.get("tds", 0), state["light_pct"],
+                        "ON" if state["relay"] else "OFF", state["mode"]))
+                else:
+                    # Neu mat tin hieu server qua 25 giay -> chuyen sang OFFLINE
+                    if time.ticks_diff(time.ticks_ms(), last_ok) > 25000:
+                        if not state["offline"]:
+                            print(">> Mat ket noi Backend > 25s -> Chuyen che do DU PHONG (Local Control)!")
+                        state["offline"] = True
+                        pico_led.toggle()
 
-        # 4. Gui so lieu len Backend C# theo chu ky (mac dinh 3s)
-        if time.ticks_diff(now, last_send) >= state["interval"] * 1000:
-            last_send = now
-            poll_gps()
-            ok = send_to_backend()
-            poll_gps()
-            if ok:
-                last_ok = time.ticks_ms()
-                state["offline"] = False
-                print(">> [SEND OK] Air={:.1f}C {}% | Probe={}C | Light={}% | Relay={} ({})".format(
-                    state["air_t"] or 0, state["air_h"] or 0, state["probe"] or 0, state["light_pct"],
-                    "ON" if state["relay"] else "OFF", state["mode"]))
-            else:
-                # Neu mat tin hieu server qua 25 giay -> chuyen sang OFFLINE
-                if time.ticks_diff(time.ticks_ms(), last_ok) > 25000:
-                    if not state["offline"]:
-                        print(">> Mat ket noi Backend > 25s -> Chuyen che do DU PHONG (Local Control)!")
-                    state["offline"] = True
-                    pico_led.toggle()
+                draw_oled(blink)
 
-            draw_oled(blink)
+            # 5. Nhap nhay canh bao neu nguy hiem
+            if state["status"] == "DANGER":
+                blink = not blink
 
-        # 5. Nhap nhay canh bao neu nguy hiem
-        if state["status"] == "DANGER":
-            blink = not blink
-
-        time.sleep_ms(100)
+            time.sleep_ms(100)
+        except KeyboardInterrupt:
+            raise
+        except Exception as e:
+            print(">> [RECOVER] Loi vong lap chinh (tu phuc hoi):", e)
+            gc.collect()
+            time.sleep_ms(500)
 
 try:
     main()
 except KeyboardInterrupt:
     set_relay(False)
     print("\n>> Dung chuong trinh boi nguoi dung.")
+except Exception as e:
+    print(">> [FATAL] Loi nghiem trong, tu khoi dong lai sau 3s:", e)
+    time.sleep(3)
+    machine.reset()
