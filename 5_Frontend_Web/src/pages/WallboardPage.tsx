@@ -7,6 +7,7 @@ import {
   Minimize2,
   Power,
   Radio,
+  Square,
   Sun,
   Thermometer,
   Volume2,
@@ -16,8 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext';
+import { api } from '../lib/api';
+import { useVietnameseVoice } from '../lib/vietnameseVoice';
 import { isEsp32Station, parseCoordinates } from '../types/models';
-import { triggerDangerVoiceAlert } from '../lib/alertsAudio';
 
 interface Props {
   open: boolean;
@@ -26,6 +28,7 @@ interface Props {
 
 export const WallboardPage: React.FC<Props> = ({ open, onClose }) => {
   const { stations, lastSyncedAt, openAlertsCount, voiceAlertEnabled, toggleVoiceAlert } = useSession();
+  const voice = useVietnameseVoice();
   const [clock, setClock] = useState(() => new Date());
   const [isFs, setIsFs] = useState(false);
 
@@ -110,17 +113,35 @@ export const WallboardPage: React.FC<Props> = ({ open, onClose }) => {
           </button>
 
           <button
-            onClick={() => {
-              const s0 = stations[0];
-              triggerDangerVoiceAlert(
-                s0
-                  ? `Báo cáo phòng điều hành ThermoGuard. ${s0.name} hiện có nhiệt độ ${s0.air_temp?.toFixed(1) ?? ''} độ C, độ ẩm ${s0.air_hum?.toFixed(0) ?? ''} phần trăm.`
-                  : 'Hệ thống phòng điều hành ThermoGuard đang hoạt động ổn định.'
-              );
+            onClick={async () => {
+              if ((voice.isSpeaking || voice.isLoading) && voice.activeId === 'wallboard-brief') {
+                voice.stop();
+                return;
+              }
+              try {
+                const brief = await api.getAiBriefing();
+                void voice.speak(brief.spoken_text, { id: 'wallboard-brief' });
+              } catch {
+                const s0 = stations[0];
+                void voice.speak(
+                  s0
+                    ? `Báo cáo phòng điều hành ThermoGuard. ${s0.name} hiện có nhiệt độ ${s0.air_temp?.toFixed(1) ?? ''} độ C, độ ẩm ${s0.air_hum?.toFixed(0) ?? ''} phần trăm.`
+                    : 'Hệ thống phòng điều hành ThermoGuard đang hoạt động ổn định.',
+                  { id: 'wallboard-brief' }
+                );
+              }
             }}
-            className="px-3 py-2 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-bold hover:bg-amber-400/25 cursor-pointer"
+            className="px-3 py-2 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-300 text-xs font-bold flex items-center gap-1.5 hover:bg-amber-400/25 cursor-pointer"
           >
-            Đọc trạng thái TTS
+            {(voice.isSpeaking || voice.isLoading) && voice.activeId === 'wallboard-brief' ? (
+              <>
+                <Square className="w-3.5 h-3.5 fill-current" /> Dừng đọc TTS
+              </>
+            ) : (
+              <>
+                <Volume2 className="w-4 h-4" /> Đọc Bản tin Tiếng Việt
+              </>
+            )}
           </button>
 
           <button

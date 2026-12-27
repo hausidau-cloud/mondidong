@@ -1,4 +1,5 @@
-// Web Audio API Alert Chime + Vietnamese SpeechSynthesis (TTS)
+// Web Audio API Alert Chime + Cloud Neural Vietnamese Voice Engine
+import { speakVietnameseText, stopVietnameseSpeech } from './vietnameseVoice';
 
 export function playAlertChime(severity: 'danger' | 'info' = 'danger') {
   if (typeof window === 'undefined') return;
@@ -27,26 +28,17 @@ export function playAlertChime(severity: 'danger' | 'info' = 'danger') {
   }
 }
 
-export function speakVietnamese(text: string) {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = 'vi-VN';
-    utter.rate = 1.02;
-    utter.pitch = 1.0;
-    const voices = window.speechSynthesis.getVoices();
-    const viVoice = voices.find((v) => v.lang.toLowerCase().includes('vi'));
-    if (viVoice) utter.voice = viVoice;
-    window.speechSynthesis.speak(utter);
-  } catch {
-    // ignore speech errors
-  }
+export function speakVietnamese(text: string, id?: string) {
+  void speakVietnameseText(text, { id });
+}
+
+export function stopSpeakingVietnamese() {
+  stopVietnameseSpeech();
 }
 
 export function triggerDangerVoiceAlert(message: string) {
   playAlertChime('danger');
   setTimeout(() => {
-    speakVietnamese(message);
-  }, 450);
+    void speakVietnameseText(message, { id: 'alert-voice' });
+  }, 420);
 }

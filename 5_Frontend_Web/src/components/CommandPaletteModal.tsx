@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Bot,
   Cpu,
   LayoutDashboard,
   MapPin,
@@ -32,6 +33,7 @@ interface Props {
   onNavigate: (nav: NavKey) => void;
   onSelectStation: (s: Station) => void;
   onOpenVoice: () => void;
+  onOpenAiDrawer: () => void;
   onOpenWallboard: () => void;
 }
 
@@ -50,6 +52,7 @@ export const CommandPaletteModal: React.FC<Props> = ({
   onNavigate,
   onSelectStation,
   onOpenVoice,
+  onOpenAiDrawer,
   onOpenWallboard,
 }) => {
   const { stations, isAdmin, theme, toggleTheme, refreshStations, toast } = useSession();
@@ -135,8 +138,28 @@ export const CommandPaletteModal: React.FC<Props> = ({
 
     items.push(
       {
+        id: 'act-ai-copilot',
+        group: 'AI & Giọng đọc Tiếng Việt',
+        label: 'Mở Trợ lý AI Co-Pilot & Hỏi đáp Đa trạm (Alt+A)',
+        hint: 'AI',
+        icon: Bot,
+        run: onOpenAiDrawer,
+      },
+      {
+        id: 'act-ai-briefing',
+        group: 'AI & Giọng đọc Tiếng Việt',
+        label: 'Phát Bản tin Tổng hợp Toàn hệ thống bằng Giọng đọc Tiếng Việt',
+        hint: 'TTS',
+        icon: Volume2,
+        run: async () => {
+          const brief = await api.getAiBriefing();
+          triggerDangerVoiceAlert(brief.spoken_text);
+          toast('Đang phát bản tin AI tổng hợp bằng Tiếng Việt!', 'success');
+        },
+      },
+      {
         id: 'act-voice',
-        group: 'Tiện ích Hệ thống',
+        group: 'AI & Giọng đọc Tiếng Việt',
         label: 'Mở Điều khiển Giọng nói Tiếng Việt (Voice AI)',
         icon: Mic,
         run: onOpenVoice,
@@ -161,7 +184,7 @@ export const CommandPaletteModal: React.FC<Props> = ({
     );
 
     return items;
-  }, [stations, isAdmin, theme, onNavigate, onSelectStation, onOpenVoice, onOpenWallboard, toggleTheme, refreshStations, toast]);
+  }, [stations, isAdmin, theme, onNavigate, onSelectStation, onOpenVoice, onOpenAiDrawer, onOpenWallboard, toggleTheme, refreshStations, toast]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();

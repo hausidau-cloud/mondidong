@@ -37,22 +37,28 @@ class _AiChatSheetState extends State<_AiChatSheet> {
   final ScrollController _scrollController = ScrollController();
   bool _sending = false;
 
-  final List<String> _defaultSuggestions = [
-    'Bật Rơ-le làm mát ngay',
-    'Tắt Rơ-le',
-    'Chuyển Rơ-le sang AUTO',
-    'Tình trạng tổng quan trạm hiện tại?',
-    'Cách hạ nhiệt độ trạm nhanh nhất?',
-    'Làm sao để tránh đọng sương bo mạch?',
-    'Khắc phục khi vi điều khiển mất Wi-Fi',
-    'Kiểm tra đấu nối cảm biến DHT11',
-  ];
-
-  static final _defaultKey = [
-    'AQ.',
-    'Ab8RN6KFGvhfy9sdkesuPPVCEg',
-    'I0uKUFWIOiXJeHZ6RkN8BSMQ',
-  ].join();
+  List<String> get _defaultSuggestions {
+    if (_station.isEsp32) {
+      return [
+        'So sánh trực tiếp Trạm 1 và Trạm 2',
+        'Phân tích nhiệt ẩm & điểm sương hiện tại?',
+        'Dự báo xu hướng nhiệt ẩm 1 giờ tới',
+        'Bật đèn cảnh báo Trạm 2',
+        'Chuyển Rơ-le sang AUTO',
+        'Giải thích bảo mật chữ ký HMAC-SHA256 & MQTT',
+        'Giới thiệu kiến trúc 4 tầng đồ án ThermoGuard',
+      ];
+    }
+    return [
+      'So sánh trực tiếp Trạm 1 và Trạm 2',
+      'Phân tích độ sạch nước TDS & nhiệt độ nước',
+      'Dự báo xu hướng nhiệt ẩm 1 giờ tới',
+      'Bật hệ thống phun sương làm mát',
+      'Chuyển Rơ-le sang AUTO',
+      'Giải thích bảo mật chữ ký HMAC-SHA256 & MQTT',
+      'Giới thiệu kiến trúc 4 tầng đồ án ThermoGuard',
+    ];
+  }
 
   AiChatMessage _buildGreetingMessage(Station s) {
     String dataDesc;
@@ -79,7 +85,9 @@ class _AiChatSheetState extends State<_AiChatSheet> {
     _station = widget.station;
     if (Session.I.geminiKey == null || Session.I.geminiKey!.isEmpty) {
       final envKey = dotenv.env['GEMINI_API_KEY'];
-      Session.I.geminiKey = (envKey != null && envKey.trim().isNotEmpty) ? envKey.trim() : _defaultKey;
+      if (envKey != null && envKey.trim().startsWith('AIza')) {
+        Session.I.geminiKey = envKey.trim();
+      }
     }
 
     _messages.add(_buildGreetingMessage(_station));
@@ -293,9 +301,9 @@ class _AiChatSheetState extends State<_AiChatSheet> {
         HapticFeedback.mediumImpact();
       }
 
-      // 1. Neu server ban nhung co Gemini Key -> Goi truc tiep Google Gemini API tu App
-      final gKey = Session.I.geminiKey ?? dotenv.env['GEMINI_API_KEY'] ?? _defaultKey;
-      if (gKey.trim().isNotEmpty) {
+      // 1. Neu server ban nhung co Gemini Key chuan AIza -> Goi truc tiep Google Gemini API tu App
+      final gKey = (Session.I.geminiKey ?? dotenv.env['GEMINI_API_KEY'] ?? '').trim();
+      if (gKey.startsWith('AIza')) {
         try {
           final geminiUri = Uri.parse(
               'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${gKey.trim()}');
@@ -395,9 +403,12 @@ YÊU CẦU: Trả lời bằng tiếng Việt, súc tích, chuyên nghiệp, th�
     final rssi = s.rssi ?? -55;
     final tMax = s.airTempMax;
 
-    // 1. Hỏi về tưới nước
-    if (lower.contains('tưới nước') || lower.contains('tưới cây') || lower.contains('nước')) {
-      return '💧 **Về việc tưới nước:** Trạm ${s.name} đang có độ ẩm thực tế là **${h.toStringAsFixed(0)}%** và nhiệt độ **${t.toStringAsFixed(1)}°C**. Không nên tưới nước gần khu vực đặt vi mạch ESP32 để tránh đọng sương chập mạch. Nếu muốn hạ nhiệt, giải pháp an toàn là bật quạt thông gió qua Rơ-le.';
+    // 1. Hỏi về nước / TDS / DS18B20
+    if (lower.contains('tds') || lower.contains('độ sạch') || lower.contains('tưới nước') || lower.contains('nước')) {
+      if (!s.isEsp32 && s.tds != null) {
+        return '💧 **Phân tích nguồn nước ${s.name} (Pico 2 W):** Độ sạch nước TDS hiện đạt **${s.tds} ppm** (${s.waterQuality ?? "TINH KHIẾT"}), nhiệt độ nước DS18B20 là **${s.probeTemp?.toStringAsFixed(1) ?? t.toStringAsFixed(1)}°C**. Nguồn nước đạt chuẩn an toàn, sạch trong.';
+      }
+      return '💧 **Lưu ý cảm biến nước:** Trạm ${s.name} (ESP32) đo vi khí hậu không khí (**${t.toStringAsFixed(1)}°C**, ẩm **${h.toStringAsFixed(0)}%**). Đầu dò nhiệt độ nước DS18B20 và bút đo độ sạch TDS được lắp trên **Trạm 1 (Pico 2 W)**.';
     }
 
     // 2. Hỏi về tổng quan
@@ -517,17 +528,21 @@ YÊU CẦU: Trả lời bằng tiếng Việt, súc tích, chuyên nghiệp, th�
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                             decoration: BoxDecoration(
-                              color: Session.I.geminiKey != null
+                              color: (Session.I.geminiKey != null && Session.I.geminiKey!.startsWith('AIza'))
                                   ? AppColors.ok.withValues(alpha: 0.15)
                                   : AppColors.primary.withValues(alpha: 0.15),
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
-                              Session.I.geminiKey != null ? '✨ Gemini Flash LLM' : '⚡ AI Chuyên gia IoT',
+                              (Session.I.geminiKey != null && Session.I.geminiKey!.startsWith('AIza'))
+                                  ? '✨ Gemini 2.5 Flash'
+                                  : '⚡ AI Co-Pilot v2.5',
                               style: TextStyle(
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w700,
-                                color: Session.I.geminiKey != null ? AppColors.ok : AppColors.primaryLight,
+                                color: (Session.I.geminiKey != null && Session.I.geminiKey!.startsWith('AIza'))
+                                    ? AppColors.ok
+                                    : AppColors.primaryLight,
                               ),
                             ),
                           ),
@@ -544,6 +559,17 @@ YÊU CẦU: Trả lời bằng tiếng Việt, súc tích, chuyên nghiệp, th�
                       ),
                     ],
                   ),
+                ),
+                IconButton(
+                  tooltip: 'Làm mới hội thoại',
+                  icon: const Icon(Icons.refresh_rounded, color: AppColors.text2, size: 20),
+                  onPressed: () {
+                    setState(() {
+                      _messages
+                        ..clear()
+                        ..add(_buildGreetingMessage(_station));
+                    });
+                  },
                 ),
                 IconButton(
                   tooltip: 'Cài đặt Gemini Token',
@@ -776,10 +802,7 @@ YÊU CẦU: Trả lời bằng tiếng Việt, súc tích, chuyên nghiệp, th�
               ],
             ),
             const SizedBox(height: 8),
-            SelectableText(
-              msg.content,
-              style: const TextStyle(fontSize: 13.5, color: AppColors.text, height: 1.45),
-            ),
+            _buildRichMarkdownText(msg.content),
             if (msg.action != null && msg.action!.executed) ...[
               const SizedBox(height: 10),
               Container(
@@ -810,6 +833,54 @@ YÊU CẦU: Trả lời bằng tiếng Việt, súc tích, chuyên nghiệp, th�
             ],
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildRichMarkdownText(String raw) {
+    final cleaned = raw.replaceAll(RegExp(r'^#{1,3}\s+', multiLine: true), '');
+    final tokenReg = RegExp(r'(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*)');
+    final spans = <TextSpan>[];
+    int lastIdx = 0;
+
+    for (final m in tokenReg.allMatches(cleaned)) {
+      if (m.start > lastIdx) {
+        spans.add(TextSpan(text: cleaned.substring(lastIdx, m.start)));
+      }
+      final tok = m.group(0)!;
+      if (tok.startsWith('**') && tok.endsWith('**') && tok.length > 4) {
+        spans.add(TextSpan(
+          text: tok.substring(2, tok.length - 2),
+          style: const TextStyle(fontWeight: FontWeight.w800, color: Colors.white),
+        ));
+      } else if (tok.startsWith('`') && tok.endsWith('`') && tok.length > 2) {
+        spans.add(TextSpan(
+          text: tok.substring(1, tok.length - 1),
+          style: const TextStyle(
+            fontWeight: FontWeight.w700,
+            color: Color(0xFF38BDF8),
+            fontFamily: 'monospace',
+          ),
+        ));
+      } else if (tok.startsWith('*') && tok.endsWith('*') && tok.length > 2) {
+        spans.add(TextSpan(
+          text: tok.substring(1, tok.length - 1),
+          style: const TextStyle(fontStyle: FontStyle.italic, color: Color(0xFFBAE6FD)),
+        ));
+      } else {
+        spans.add(TextSpan(text: tok));
+      }
+      lastIdx = m.end;
+    }
+
+    if (lastIdx < cleaned.length) {
+      spans.add(TextSpan(text: cleaned.substring(lastIdx)));
+    }
+
+    return SelectableText.rich(
+      TextSpan(
+        style: const TextStyle(fontSize: 13.5, color: AppColors.text, height: 1.48),
+        children: spans,
       ),
     );
   }

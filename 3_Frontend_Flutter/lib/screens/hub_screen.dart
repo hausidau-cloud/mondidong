@@ -16,6 +16,7 @@ import '../widgets/qr_dialogs.dart';
 import '../widgets/weather_card.dart';
 import 'analytics_screen.dart';
 import 'comparison_screen.dart';
+import 'station/ai_chat_sheet.dart';
 import 'station/station_screen.dart';
 
 class HubScreen extends StatefulWidget {
@@ -474,6 +475,60 @@ class _HubScreenState extends State<HubScreen> with WidgetsBindingObserver {
                 padding: EdgeInsets.fromLTRB(hPad, 14, hPad, 0),
                 sliver: SliverToBoxAdapter(child: _Kpis(list)),
               ),
+              if (list.isNotEmpty)
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(hPad, 12, hPad, 0),
+                  sliver: SliverToBoxAdapter(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => showAiChatModal(context, list.first),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              const Color(0xFF0284C7).withValues(alpha: 0.16),
+                              const Color(0xFF6366F1).withValues(alpha: 0.14),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0xFF38BDF8).withValues(alpha: 0.35)),
+                        ),
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFF38BDF8).withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(11),
+                              ),
+                              child: const Icon(Icons.smart_toy_rounded, color: Color(0xFF38BDF8), size: 20),
+                            ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Trợ lý AI Co-Pilot Đa Trạm v2.5',
+                                    style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: Colors.white),
+                                  ),
+                                  Text(
+                                    'So sánh ${list.length} trạm, kiểm định TDS & điều khiển MQTT tức thì',
+                                    style: const TextStyle(fontSize: 11.5, color: AppColors.text2),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Icon(Icons.arrow_forward_ios_rounded, size: 14, color: Color(0xFF38BDF8)),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(hPad, 22, hPad, 12),
                 sliver: SliverToBoxAdapter(child: _filters(list)),

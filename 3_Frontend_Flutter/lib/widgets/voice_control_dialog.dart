@@ -67,14 +67,14 @@ class _VoiceControlSheetState extends State<VoiceControlSheet> with SingleTicker
       ];
     }
     return [
+      'So sánh trực tiếp Trạm 1 và Trạm 2',
       'Bật hệ thống phun sương trạm 1',
       'Tắt hệ thống phun sương trạm 1',
-      'Bật máy bơm nước trạm 2',
-      'Tắt máy bơm nước trạm 2',
       'Bật quạt thông gió trạm 1',
-      'Tắt quạt thông gió trạm 1',
-      'Bật hệ thống phun sương trạm 2',
-      'Chuyển trạm 1 sang tự động',
+      'Bật máy bơm nước trạm 1',
+      'Bật đèn cảnh báo trạm 2',
+      'Tắt đèn cảnh báo trạm 2',
+      'Chuyển cả 2 trạm sang tự động',
       'Nhiệt độ trạm 1 bao nhiêu?',
       'Chất lượng nước trạm 1 thế nào?',
     ];
@@ -610,10 +610,14 @@ class _VoiceControlSheetState extends State<VoiceControlSheet> with SingleTicker
         }
 
         if (!mounted) return;
+        final cleanReply = aiRes.reply
+            .replaceAll(RegExp(r'\*\*([^*]+)\*\*'), r'$1')
+            .replaceAll(RegExp(r'`([^`]+)`'), r'$1')
+            .replaceAll(RegExp(r'^#{1,3}\s+', multiLine: true), '');
         setState(() {
           _isSuccess = true;
-          _executionResult = '💡 TRỢ LÝ AI TRẢ LỜI (${firstSt.name}):';
-          _statusMessage = aiRes.reply;
+          _executionResult = '💡 TRỢ LÝ AI CO-PILOT (${firstSt.name}):';
+          _statusMessage = cleanReply;
         });
       }
     } catch (e) {

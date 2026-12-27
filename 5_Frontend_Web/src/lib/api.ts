@@ -1,4 +1,5 @@
 import type {
+  AiBriefing,
   AiDiagnosis,
   AlertPage,
   AppUser,
@@ -485,6 +486,10 @@ class ThermoGuardApi {
   // ---------------- AI & WEATHER ----------------
   async getSystemAiOverview(): Promise<SystemAiOverview> {
     return this.get<SystemAiOverview>('ai/system-overview');
+  }
+
+  async getAiBriefing(): Promise<AiBriefing> {
+    return this.get<AiBriefing>('ai/briefing');
   }
 
   async diagnoseStation(stationId: number): Promise<AiDiagnosis> {

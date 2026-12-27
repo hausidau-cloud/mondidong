@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Bot,
   Cpu,
   LayoutDashboard,
   LogOut,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Search,
   Settings,
+  Square,
   Sun,
   Thermometer,
   TrendingUp,
@@ -24,6 +26,7 @@ import {
   X,
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext';
+import { useVietnameseVoice } from '../lib/vietnameseVoice';
 
 export type NavKey =
   | 'hub'
@@ -42,6 +45,7 @@ interface LayoutProps {
   activeNav: NavKey;
   onNavigate: (nav: NavKey) => void;
   onOpenVoice: () => void;
+  onOpenAiDrawer: () => void;
   onOpenCommand: () => void;
   onOpenWallboard: () => void;
   pageTitle: string;
@@ -52,6 +56,7 @@ export const Layout: React.FC<LayoutProps> = ({
   activeNav,
   onNavigate,
   onOpenVoice,
+  onOpenAiDrawer,
   onOpenCommand,
   onOpenWallboard,
   pageTitle,
@@ -71,6 +76,7 @@ export const Layout: React.FC<LayoutProps> = ({
     toggleTheme,
     toasts,
   } = useSession();
+  const voice = useVietnameseVoice();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navItems: { key: NavKey; label: string; icon: React.ComponentType<any>; badge?: number; adminOnly?: boolean }[] = [
@@ -142,6 +148,17 @@ export const Layout: React.FC<LayoutProps> = ({
         >
           <Monitor className="w-4 h-4 text-teal-400" />
           Chế độ TV Phòng điều hành
+        </button>
+
+        <button
+          onClick={() => {
+            onOpenAiDrawer();
+            setMobileOpen(false);
+          }}
+          className="w-full py-2.5 px-3.5 rounded-xl bg-gradient-to-r from-indigo-500/20 to-sky-500/20 border border-indigo-400/35 text-indigo-200 text-xs font-semibold flex items-center justify-center gap-2 hover:from-indigo-500/30 hover:to-sky-500/30 transition cursor-pointer"
+        >
+          <Bot className="w-4 h-4 text-sky-300" />
+          Trợ lý AI Co-Pilot
         </button>
 
         <button
@@ -251,6 +268,26 @@ export const Layout: React.FC<LayoutProps> = ({
               className="p-2 rounded-xl bg-[#141C26] border border-slate-700/60 text-amber-300 hover:border-amber-400/50 transition cursor-pointer"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+
+            {(voice.isSpeaking || voice.isLoading) && (
+              <button
+                onClick={() => voice.stop()}
+                title="Bấm để dừng giọng đọc Tiếng Việt"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-rose-500/15 border border-rose-400/40 text-rose-200 text-xs font-bold hover:bg-rose-500/25 transition cursor-pointer"
+              >
+                <Square className="w-3 h-3 fill-current animate-pulse" />
+                <span className="hidden sm:inline">{voice.isLoading ? 'Đang tải giọng TV...' : 'Đang đọc TV · Dừng'}</span>
+              </button>
+            )}
+
+            <button
+              onClick={onOpenAiDrawer}
+              title="Mở Trợ lý AI Co-Pilot & Giọng đọc Tiếng Việt (Alt+A)"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-indigo-200 hover:bg-indigo-500/25 text-xs font-bold transition cursor-pointer"
+            >
+              <Bot className="w-4 h-4 text-sky-300" />
+              <span className="hidden sm:inline">AI Co-Pilot</span>
             </button>
 
             <button

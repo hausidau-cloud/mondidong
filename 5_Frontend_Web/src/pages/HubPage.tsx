@@ -3,6 +3,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  Bot,
   CloudSun,
   Droplets,
   Flame,
@@ -14,9 +15,12 @@ import {
   Power,
   QrCode,
   Radio,
+  Sparkles,
+  Square,
   Sun,
   Thermometer,
   Trash2,
+  Volume2,
   Waves,
   Wifi,
   WifiOff,
@@ -26,17 +30,23 @@ import {
 import { Line, LineChart, ResponsiveContainer } from 'recharts';
 import { useSession } from '../context/SessionContext';
 import { api } from '../lib/api';
+import { useVietnameseVoice } from '../lib/vietnameseVoice';
 import { isEsp32Station, parseCoordinates } from '../types/models';
-import type { Station, SystemAiOverview, WeatherInfo } from '../types/models';
+import type { AiBriefing, Station, SystemAiOverview, WeatherInfo } from '../types/models';
 import { QrStationModal } from '../components/QrStationModal';
+import { RichMarkdown } from '../components/RichMarkdown';
 
 interface HubPageProps {
   onSelectStation: (station: Station) => void;
+  onOpenAiDrawer?: () => void;
 }
 
-export const HubPage: React.FC<HubPageProps> = ({ onSelectStation }) => {
+export const HubPage: React.FC<HubPageProps> = ({ onSelectStation, onOpenAiDrawer }) => {
   const { stations, isAdmin, refreshStations, toast } = useSession();
+  const voice = useVietnameseVoice();
   const [aiOverview, setAiOverview] = useState<SystemAiOverview | null>(null);
+  const [briefing, setBriefing] = useState<AiBriefing | null>(null);
+  const [loadingBrief, setLoadingBrief] = useState(false);
   const [weather, setWeather] = useState<WeatherInfo | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showJoin, setShowJoin] = useState(false);
@@ -306,6 +316,79 @@ export const HubPage: React.FC<HubPageProps> = ({ onSelectStation }) => {
           </div>
         </div>
       )}
+
+      {/* Action bar */}
+      <div className="tg-card p-4 bg-gradient-to-r from-[#0E1726] via-[#101925] to-[#0D1821] border-indigo-400/25 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-start gap-3 min-w-0 flex-1">
+          <div className="w-10 h-10 rounded-xl bg-indigo-500/20 border border-indigo-400/35 flex items-center justify-center text-sky-300 shrink-0">
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="text-xs font-extrabold uppercase tracking-wider text-sky-300 flex items-center gap-2">
+              <span>Bản tin Điều hành AI & Giọng đọc Tiếng Việt</span>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-300">
+                LIVE CO-PILOT
+              </span>
+            </div>
+            {briefing ? (
+              <RichMarkdown content={briefing.markdown} className="text-xs text-slate-200 mt-1.5 leading-relaxed" />
+            ) : (
+              <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                Hệ thống AI đang theo dõi trực tiếp <strong>{onlineCount}/{stations.length} trạm</strong> (Pico 2 W & ESP32). Bấm{' '}
+                <strong>Phát Bản tin Tiếng Việt</strong> để nghe đọc báo cáo tổng hợp trực tiếp hoặc mở <strong>AI Co-Pilot</strong> để hỏi đáp.
+              </p>
+            )}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={loadingBrief}
+            onClick={async () => {
+              if ((voice.isSpeaking || voice.isLoading) && voice.activeId === 'hub-briefing') {
+                voice.stop();
+                return;
+              }
+              setLoadingBrief(true);
+              try {
+                const b = await api.getAiBriefing();
+                setBriefing(b);
+                void voice.speak(b.spoken_text, { id: 'hub-briefing' });
+              } catch (e: any) {
+                toast(e?.message || 'Không tải được bản tin AI', 'error');
+              } finally {
+                setLoadingBrief(false);
+              }
+            }}
+            className={`px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+              (voice.isSpeaking || voice.isLoading) && voice.activeId === 'hub-briefing'
+                ? 'bg-rose-500/20 border-rose-400/45 text-rose-200'
+                : 'bg-sky-500 text-[#04131D] border-sky-400 hover:bg-sky-400'
+            }`}
+          >
+            {(voice.isSpeaking || voice.isLoading) && voice.activeId === 'hub-briefing' ? (
+              <>
+                <Square className="w-3.5 h-3.5 fill-current" /> Dừng đọc bản tin
+              </>
+            ) : (
+              <>
+                <Volume2 className="w-4 h-4" /> {loadingBrief ? 'Đang tổng hợp...' : 'Phát Bản tin Tiếng Việt'}
+              </>
+            )}
+          </button>
+
+          {onOpenAiDrawer && (
+            <button
+              type="button"
+              onClick={onOpenAiDrawer}
+              className="px-3.5 py-2 rounded-xl bg-[#141C26] border border-indigo-400/40 text-indigo-200 text-xs font-bold flex items-center gap-1.5 hover:bg-indigo-500/20 transition cursor-pointer"
+            >
+              <Bot className="w-4 h-4 text-sky-300" /> Hỏi AI Co-Pilot
+            </button>
+          )}
+        </div>
+      </div>
 
       {/* Action bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">

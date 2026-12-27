@@ -200,17 +200,21 @@ export interface AiRecommendation {
   title: string;
   description: string;
   action_key?: string | null;
+  actionKey?: string | null;
 }
 
 export interface AiDiagnosis {
   station_id: number;
   station_name: string;
   location: string;
+  board?: string;
   is_online: boolean;
   health_score: number;
   health_status: string;
   current_temp: number;
   current_hum: number;
+  probe_temp?: number | null;
+  tds?: number | null;
   dew_point: number;
   dew_margin: number;
   condensation_risk: string;
@@ -220,8 +224,19 @@ export interface AiDiagnosis {
   anomalies_count: number;
   anomalies: string[];
   forecast_1h: string;
+  spoken_summary?: string;
   recommendations: AiRecommendation[];
   analyzed_at: string;
+}
+
+export interface AiBriefing {
+  ok: boolean;
+  generated_at: string;
+  online_stations: number;
+  total_stations: number;
+  open_alerts: number;
+  markdown: string;
+  spoken_text: string;
 }
 
 export interface SystemAiOverview {
@@ -246,6 +261,7 @@ export interface AiActionItem {
 export interface AiChatMessage {
   role: 'user' | 'assistant';
   content: string;
+  spoken?: string;
   time: string;
   suggestions?: string[];
   action?: AiActionItem | null;

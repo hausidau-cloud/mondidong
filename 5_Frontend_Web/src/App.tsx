@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { SessionProvider, useSession } from './context/SessionContext';
 import { Layout, type NavKey } from './components/Layout';
 import { VoiceControlModal } from './components/VoiceControlModal';
+import { AiAssistantDrawer } from './components/AiAssistantDrawer';
 import { CommandPaletteModal } from './components/CommandPaletteModal';
 import { LoginPage } from './pages/LoginPage';
 import { HubPage } from './pages/HubPage';
@@ -32,15 +33,19 @@ const Shell: React.FC = () => {
   const [activeStationId, setActiveStationId] = useState<number | null>(null);
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [voiceStation, setVoiceStation] = useState<Station | null>(null);
+  const [aiDrawerOpen, setAiDrawerOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [wallboardOpen, setWallboardOpen] = useState(false);
 
-  // Global Ctrl+K / Cmd+K Command Palette Shortcut
+  // Global Ctrl+K / Cmd+K Command Palette & Alt+A AI Co-Pilot Shortcut
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCmdOpen((v) => !v);
+      } else if (e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        setAiDrawerOpen((v) => !v);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -90,12 +95,13 @@ const Shell: React.FC = () => {
           setVoiceStation(null);
           setVoiceOpen(true);
         }}
+        onOpenAiDrawer={() => setAiDrawerOpen(true)}
         onOpenCommand={() => setCmdOpen(true)}
         onOpenWallboard={() => setWallboardOpen(true)}
         pageTitle={titleMap[nav]}
       >
         <Suspense fallback={PageFallback}>
-          {nav === 'hub' && <HubPage onSelectStation={openStation} />}
+          {nav === 'hub' && <HubPage onSelectStation={openStation} onOpenAiDrawer={() => setAiDrawerOpen(true)} />}
           {nav === 'station' && activeStationId != null && (
             <StationDetailPage
               stationId={activeStationId}
@@ -124,6 +130,11 @@ const Shell: React.FC = () => {
         defaultStation={voiceStation}
       />
 
+      <AiAssistantDrawer
+        open={aiDrawerOpen}
+        onClose={() => setAiDrawerOpen(false)}
+      />
+
       <CommandPaletteModal
         open={cmdOpen}
         onClose={() => setCmdOpen(false)}
@@ -136,6 +147,7 @@ const Shell: React.FC = () => {
           setVoiceStation(null);
           setVoiceOpen(true);
         }}
+        onOpenAiDrawer={() => setAiDrawerOpen(true)}
         onOpenWallboard={() => setWallboardOpen(true)}
       />
 

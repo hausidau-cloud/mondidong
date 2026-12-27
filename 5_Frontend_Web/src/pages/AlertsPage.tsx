@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Check, CheckCheck, RefreshCw, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Check, CheckCheck, RefreshCw, ShieldAlert, Square, Volume2 } from 'lucide-react';
 import { api } from '../lib/api';
+import { useVietnameseVoice } from '../lib/vietnameseVoice';
 import { useSession } from '../context/SessionContext';
 import type { AlertPage } from '../types/models';
 
 export const AlertsPage: React.FC = () => {
   const { refreshStations, toast } = useSession();
+  const voice = useVietnameseVoice();
   const [stateFilter, setStateFilter] = useState<'open' | 'resolved' | 'all'>('open');
   const [levelFilter, setLevelFilter] = useState<string>('');
   const [data, setData] = useState<AlertPage | null>(null);
@@ -103,6 +105,36 @@ export const AlertsPage: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if ((voice.isSpeaking || voice.isLoading) && voice.activeId === 'alerts-readout') {
+                voice.stop();
+                return;
+              }
+              const openRows = (data?.rows || []).filter((r) => !r.is_resolved);
+              const text =
+                openRows.length === 0
+                  ? 'Trung tâm cảnh báo ThermoGuard xác nhận: Hiện không có cảnh báo sự cố nào đang mở. Tất cả các trạm đều hoạt động trong ngưỡng an toàn.'
+                  : `Hiện có ${openRows.length} cảnh báo cần chú ý. ` +
+                    openRows
+                      .slice(0, 3)
+                      .map((r) => `${r.device_name}: ${r.message}`)
+                      .join('. ');
+              void voice.speak(text, { id: 'alerts-readout' });
+            }}
+            className="px-3.5 py-2 rounded-xl bg-sky-500/15 border border-sky-400/35 text-sky-300 text-xs font-bold flex items-center gap-1.5 hover:bg-sky-500/25 cursor-pointer"
+          >
+            {(voice.isSpeaking || voice.isLoading) && voice.activeId === 'alerts-readout' ? (
+              <>
+                <Square className="w-3.5 h-3.5 fill-current" /> Dừng đọc
+              </>
+            ) : (
+              <>
+                <Volume2 className="w-4 h-4" /> Đọc cảnh báo TV
+              </>
+            )}
+          </button>
           <button
             onClick={handleAckAll}
             className="px-3.5 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs font-bold flex items-center gap-1.5 hover:bg-emerald-500/25 cursor-pointer"
