@@ -31,9 +31,12 @@ builder.Services.AddDbContext<AppDbContext>(options =>
     {
         if (dbConn.Contains("3306") || dbConn.Contains("clever-cloud") || dbConn.Contains("User=") || dbConn.Contains("uid="))
         {
-            options.UseMySql(dbConn, new MySqlServerVersion(new Version(8, 0, 36)), mySqlOptions =>
+            var safeConn = dbConn.Contains("MaximumPoolSize", StringComparison.OrdinalIgnoreCase)
+                ? dbConn
+                : dbConn.TrimEnd(';') + ";MaximumPoolSize=4;ConnectionIdleTimeout=15;ConnectionTimeout=10;";
+            options.UseMySql(safeConn, new MySqlServerVersion(new Version(8, 0, 36)), mySqlOptions =>
             {
-                mySqlOptions.EnableRetryOnFailure(3, TimeSpan.FromSeconds(5), null);
+                mySqlOptions.EnableRetryOnFailure(2, TimeSpan.FromSeconds(3), null);
             });
         }
         else if (dbConn.Contains("Trusted_Connection") || dbConn.Contains("TrustServerCertificate"))

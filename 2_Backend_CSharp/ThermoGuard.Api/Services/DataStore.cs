@@ -26,6 +26,8 @@ public class DataStore
     public Dictionary<string, AppUser> ActiveSessions { get; } = new();
     public Dictionary<string, OtpItem> OtpStore { get; } = new();
 
+    private readonly SemaphoreSlim _dbWriteGate = new(2, 2);
+
     private long _nextReadingId = 1;
     private int _nextAlertId = 1;
     private int _nextRelayLogId = 1;
@@ -435,10 +437,11 @@ public class DataStore
 
     public void SetUserStations(int userId, IEnumerable<int> stationIds, AppDbContext? db = null)
     {
+        var idList = stationIds.Distinct().ToList();
         lock (_lock)
         {
             Assignments.RemoveAll(a => a.UserId == userId);
-            foreach (var sid in stationIds)
+            foreach (var sid in idList)
             {
                 Assignments.Add(new StationAssignment
                 {
@@ -448,30 +451,37 @@ public class DataStore
                     AssignedAt = TimeHelper.VnNow
                 });
             }
-
-            if (db != null)
-            {
-                try
-                {
-                    var existing = db.StationAssignments.Where(a => a.UserId == userId).ToList();
-                    db.StationAssignments.RemoveRange(existing);
-                    foreach (var sid in stationIds)
-                    {
-                        db.StationAssignments.Add(new StationAssignment
-                        {
-                            UserId = userId,
-                            DeviceId = sid,
-                            AssignedAt = TimeHelper.VnNow
-                        });
-                    }
-                    db.SaveChanges();
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine(">> Note SetUserStations DB: " + ex.Message);
-                }
-            }
         }
+
+        _ = Task.Run(async () =>
+        {
+            await _dbWriteGate.WaitAsync();
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var scopedDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var existing = scopedDb.StationAssignments.Where(a => a.UserId == userId).ToList();
+                scopedDb.StationAssignments.RemoveRange(existing);
+                foreach (var sid in idList)
+                {
+                    scopedDb.StationAssignments.Add(new StationAssignment
+                    {
+                        UserId = userId,
+                        DeviceId = sid,
+                        AssignedAt = TimeHelper.VnNow
+                    });
+                }
+                scopedDb.SaveChanges();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(">> Note SetUserStations DB: " + ex.Message);
+            }
+            finally
+            {
+                _dbWriteGate.Release();
+            }
+        });
     }
 
     public void RemoveAssignment(int deviceId, int userId, AppDbContext? db = null)
@@ -479,20 +489,28 @@ public class DataStore
         lock (_lock)
         {
             Assignments.RemoveAll(a => a.DeviceId == deviceId && a.UserId == userId);
-            if (db != null)
-            {
-                try
-                {
-                    var existing = db.StationAssignments.Where(a => a.DeviceId == deviceId && a.UserId == userId).ToList();
-                    db.StationAssignments.RemoveRange(existing);
-                    db.SaveChanges();
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine(">> Note RemoveAssignment DB: " + ex.Message);
-                }
-            }
         }
+
+        _ = Task.Run(async () =>
+        {
+            await _dbWriteGate.WaitAsync();
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var scopedDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var existing = scopedDb.StationAssignments.Where(a => a.DeviceId == deviceId && a.UserId == userId).ToList();
+                scopedDb.StationAssignments.RemoveRange(existing);
+                scopedDb.SaveChanges();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(">> Note RemoveAssignment DB: " + ex.Message);
+            }
+            finally
+            {
+                _dbWriteGate.Release();
+            }
+        });
     }
 
 
@@ -827,9 +845,10 @@ public class DataStore
             Readings.Insert(0, record);
             if (Readings.Count > 5000) Readings.RemoveAt(Readings.Count - 1);
 
-            // Persist to SQLite in background
-            _ = Task.Run(() =>
+            // Persist to MySQL in background (gated to protect Clever Cloud 5-connection limit)
+            _ = Task.Run(async () =>
             {
+                if (!await _dbWriteGate.WaitAsync(0)) return;
                 try
                 {
                     using var s = _scopeFactory.CreateScope();
@@ -852,6 +871,10 @@ public class DataStore
                 }
                 catch
                 {
+                }
+                finally
+                {
+                    _dbWriteGate.Release();
                 }
             });
 

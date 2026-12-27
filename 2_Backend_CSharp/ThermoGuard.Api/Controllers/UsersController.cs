@@ -37,7 +37,8 @@ public class UsersController : ControllerBase
     [HttpGet]
     public IActionResult GetAll()
     {
-        var allUsers = _db.Users.AsNoTracking().ToList().Select(u => new
+        var sourceUsers = _store.Users.Count > 0 ? _store.Users.ToList() : _db.Users.AsNoTracking().ToList();
+        var allUsers = sourceUsers.Select(u => new
         {
             id = u.Id,
             username = u.Username,
@@ -146,10 +147,10 @@ public class UsersController : ControllerBase
         var cur = GetCurrentUser();
         if (cur != null && cur.Role != "admin") return Forbid();
 
-        var target = _db.Users.Find(id);
+        var target = _store.Users.FirstOrDefault(u => u.Id == id) ?? _db.Users.Find(id);
         if (target == null) return NotFound(new { ok = false, error = "Không tìm thấy người dùng" });
 
-        _store.SetUserStations(id, req.station_ids ?? new List<int>(), _db);
+        _store.SetUserStations(id, req.station_ids ?? new List<int>());
         return Ok(new
         {
             ok = true,
