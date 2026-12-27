@@ -107,15 +107,19 @@ try:
 except Exception:
     i2c_sht_right = None
 
-# DS18B20 GP22
-ds_pin = machine.Pin(config.PIN_DS18B20)
+# DS18B20 GP22 (ho tro pull-up noi bo + tu dong quet lai neu luc boot chua on dinh)
+ds_pin = machine.Pin(config.PIN_DS18B20, machine.Pin.IN, machine.Pin.PULL_UP)
 ds_sensor = ds18x20.DS18X20(onewire.OneWire(ds_pin))
 roms = []
-try:
-    roms = ds_sensor.scan()
-    print(">> Tim thay DS18B20:", len(roms), "que do")
-except Exception as e:
-    print(">> Loi quet DS18B20:", e)
+for _attempt in range(3):
+    try:
+        time.sleep_ms(100)
+        roms = ds_sensor.scan()
+        if roms:
+            break
+    except Exception as e:
+        print(">> Loi quet DS18B20:", e)
+print(">> Tim thay DS18B20:", len(roms), "que do")
 
 # Quang tro LDR GP26 (ADC0)
 ldr = machine.ADC(machine.Pin(config.PIN_LDR_ADC))
@@ -722,12 +726,14 @@ def read_tds():
     except Exception:
         return None
 
-# Bien doc DS18B20 khong chan (non-blocking)
+# Bien doc DS18B20 khong chan (non-blocking) + tu dong quet lai khi mat/cam nong
 last_ds_start = 0
+last_ds_scan = 0
 ds_converting = False
+ds_fail_count = 0
 
 def poll_sensors():
-    global ds_converting, last_ds_start
+    global ds_converting, last_ds_start, last_ds_scan, roms, ds_fail_count
     now = time.ticks_ms()
 
     # 1. Quang tro
@@ -742,7 +748,18 @@ def poll_sensors():
         state["air_h"] = ah
         state["dew"] = dew_point(at, ah)
 
-    # 3. DS18B20 1-Wire khong chan
+    # 3. DS18B20 1-Wire khong chan (tu dong rescan moi 5s neu chua thay que do)
+    if not roms:
+        if time.ticks_diff(now, last_ds_scan) >= 5000:
+            last_ds_scan = now
+            try:
+                roms = ds_sensor.scan()
+                if roms:
+                    ds_fail_count = 0
+                    ds_converting = False
+                    print(">> [DS18B20] Tu dong ket noi lai thanh cong:", len(roms), "que do")
+            except Exception:
+                pass
     if roms:
         if not ds_converting:
             try:
@@ -750,15 +767,24 @@ def poll_sensors():
                 ds_converting = True
                 last_ds_start = now
             except Exception:
-                pass
+                ds_fail_count += 1
+                if ds_fail_count >= 3:
+                    roms = []
+                    ds_fail_count = 0
         elif time.ticks_diff(now, last_ds_start) >= 750:
             try:
                 val = ds_sensor.read_temp(roms[0])
                 if val is not None and val != 85.0 and val > -127:
                     state["probe"] = round(val, 1)
+                    ds_fail_count = 0
+                else:
+                    ds_fail_count += 1
             except Exception:
-                pass
+                ds_fail_count += 1
             ds_converting = False
+            if ds_fail_count >= 5:
+                roms = []
+                ds_fail_count = 0
 
     # 4. Nhiet do chip noi bo Pico 2 W (RP2040/RP2350)
     pt = read_pico_temp()
