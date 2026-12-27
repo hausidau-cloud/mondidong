@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Mic, MicOff, Send, Sparkles, X, CheckCircle2, AlertCircle } from 'lucide-react';
 import { api } from '../lib/api';
 import { useSession } from '../context/SessionContext';
+import { isEsp32Station } from '../types/models';
 import type { Station } from '../types/models';
 
 interface Props {
@@ -120,7 +121,10 @@ export const VoiceControlModal: React.FC<Props> = ({ open, onClose, defaultStati
     try {
       // Hỏi thông số cảm biến
       if (lower.includes('bao nhiêu') || lower.includes('nhiệt độ') || lower.includes('độ ẩm') || lower.includes('tds')) {
-        const msg = `${target.name}: Không khí ${target.air_temp ?? '--'}°C · Độ ẩm ${target.air_hum ?? '--'}% · Nước ${target.probe_temp ?? '--'}°C · TDS ${target.tds ?? '--'} ppm · Rơ-le: ${target.relay_state ? 'ĐANG BẬT' : 'ĐANG TẮT'} (${target.relay_mode}).`;
+        const esp = isEsp32Station(target);
+        const msg = esp
+          ? `${target.name} (ESP32): Không khí ${target.air_temp ?? '--'}°C · Độ ẩm ${target.air_hum ?? '--'}% · Điểm sương ${target.dew_point ?? '--'}°C · Đèn LED: ${target.relay_state ? 'ĐANG BẬT' : 'ĐANG TẮT'} (${target.relay_mode}).`
+          : `${target.name} (Pico 2 W): Không khí ${target.air_temp ?? '--'}°C · Độ ẩm ${target.air_hum ?? '--'}% · Nước ${target.probe_temp ?? '--'}°C · TDS ${target.tds ?? '--'} ppm · Rơ-le: ${target.relay_state ? 'ĐANG BẬT' : 'ĐANG TẮT'} (${target.relay_mode}).`;
         setResult({ ok: true, msg });
         setBusy(false);
         return;

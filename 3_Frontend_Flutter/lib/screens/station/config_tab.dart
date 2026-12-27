@@ -188,8 +188,10 @@ class _ConfigTabState extends State<ConfigTab> with AutomaticKeepAliveClientMixi
     return '$scheme://$h$port';
   }
 
-  String _snippet(Station s, String apiKey) => '''WIFI_SSID   = "Ten_WiFi"
-WIFI_PASS   = "Mat_khau_WiFi"
+  String _snippet(Station s, String apiKey) => '''WIFI_LIST = [
+    ("VIETTEL_AP_054048", "1234567890a"),
+    ("HHN", "1234567890"),
+]
 SERVER_URL  = "${_serverBase()}"
 DEVICE_CODE = "${s.code}"
 API_KEY     = "$apiKey"''';
@@ -296,19 +298,6 @@ API_KEY     = "$apiKey"''';
     }
   }
 
-  Future<void> _unlockIp(Station s) async {
-    setState(() => _busy = true);
-    try {
-      await Session.I.setIpLock(s.id, unlock: true);
-      await widget.onSaved();
-      if (mounted) toast(context, 'Đã mở khóa — trạm sẽ ghim lại IP ở gói hợp lệ kế tiếp');
-    } catch (e) {
-      if (mounted) toast(context, e.toString(), error: true);
-    } finally {
-      if (mounted) setState(() => _busy = false);
-    }
-  }
-
   Future<void> _triggerOta(Station s) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -391,14 +380,13 @@ API_KEY     = "$apiKey"''';
             Expanded(child: Text(v, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600))),
           ]),
         );
-    final locked = (s.ipLock ?? 'exact') == 'exact';
     return SectionCard(
       title: s.isEsp32 ? 'Thông tin trạm & cấu hình ESP32' : 'Thông tin trạm & cấu hình Pico 2 W',
       subtitle: s.description,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        row('Mã trạm', s.code),
+        row('Mã thiết bị', s.code),
         row('Vị trí', s.location ?? '—'),
-        row('Tải relay', s.relayLabel),
+        row('Tải chấp hành', s.relayLabel),
         row('Chu kỳ gửi', '${s.sendInterval} giây'),
         row('Firmware', s.firmware ?? '—'),
         row('Lần cuối', '${ddmmHhmm(s.lastSeen)} (${ago(s.lastSeen)})'),
@@ -408,18 +396,16 @@ API_KEY     = "$apiKey"''';
           Row(children: [
             const Icon(Icons.shield_rounded, size: 18, color: AppColors.accent),
             const SizedBox(width: 8),
-            const Expanded(child: Text('Bảo mật & Phân công trạm', style: TextStyle(fontWeight: FontWeight.w700))),
+            const Expanded(child: Text('Bảo mật HMAC-SHA256 & Quản trị trạm', style: TextStyle(fontWeight: FontWeight.w700))),
             Chip(
               visualDensity: VisualDensity.compact,
-              label: Text(locked ? 'Khóa theo IP' : 'Không khóa IP', style: const TextStyle(fontSize: 12)),
-              avatar: Icon(locked ? Icons.lock_rounded : Icons.lock_open_rounded, size: 15),
+              label: const Text('HMAC-SHA256', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+              avatar: const Icon(Icons.verified_user_rounded, size: 15, color: AppColors.ok),
             ),
           ]),
           const SizedBox(height: 6),
-          row('IP được phép', s.allowedIp ?? '(chưa ghim — gói đầu tiên sẽ ghim)'),
-          row('IP gần nhất', s.lastIp ?? '—'),
-          row('Phiên bản key', 'v${s.keyVersion}'),
-          row('Kiểu xác thực', (s.ingestAuth ?? 'hmac') == 'hmac' ? 'Ký HMAC (an toàn)' : 'API key trần (cũ)'),
+          row('Xác thực gói', 'Ký số HMAC-SHA256 + Timestamp (v${s.keyVersion})'),
+          row('Điều khiển tức thì', 'MQTT Real-time (< 0.2s)'),
           const SizedBox(height: 10),
           Wrap(spacing: 10, runSpacing: 10, children: [
             OutlinedButton.icon(
@@ -440,8 +426,6 @@ API_KEY     = "$apiKey"''';
               label: const Text('Đổi API key'),
               style: OutlinedButton.styleFrom(foregroundColor: AppColors.warn),
             ),
-            if (locked && s.allowedIp != null)
-              OutlinedButton.icon(onPressed: _busy ? null : () => _unlockIp(s), icon: const Icon(Icons.lock_reset_rounded, size: 18), label: const Text('Mở khóa IP')),
             OutlinedButton.icon(
               onPressed: _busy ? null : () => _deleteStation(s),
               icon: const Icon(Icons.delete_forever_rounded, size: 18),

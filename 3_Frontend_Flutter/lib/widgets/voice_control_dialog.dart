@@ -46,6 +46,15 @@ class _VoiceControlSheetState extends State<VoiceControlSheet> with SingleTicker
 
   List<String> get _quickCommands {
     if (widget.station != null) {
+      if (widget.station!.isEsp32) {
+        return [
+          'Bật đèn cảnh báo',
+          'Tắt đèn cảnh báo',
+          'Chuyển sang tự động',
+          'Nhiệt độ hiện tại bao nhiêu?',
+          'Vị trí trạm ở đâu?',
+        ];
+      }
       return [
         'Bật hệ thống phun sương',
         'Tắt hệ thống phun sương',
@@ -563,7 +572,9 @@ class _VoiceControlSheetState extends State<VoiceControlSheet> with SingleTicker
           setState(() {
             _isSuccess = true;
             _executionResult = '🌡️ THÔNG SỐ KHÍ HẬU (${firstSt.name}):';
-            _statusMessage = 'Không khí: ${firstSt.airTemp != null ? "${firstSt.airTemp}°C" : "--"} · Độ ẩm: ${firstSt.airHum != null ? "${firstSt.airHum}%" : "--"} · Que inox nước: ${firstSt.probeTemp != null ? "${firstSt.probeTemp}°C" : "--"}.';
+            _statusMessage = firstSt.isEsp32
+                ? 'Không khí (DHT11): ${firstSt.airTemp != null ? "${firstSt.airTemp}°C" : "--"} · Độ ẩm: ${firstSt.airHum != null ? "${firstSt.airHum}%" : "--"} · Điểm sương: ${firstSt.dewPoint != null ? "${firstSt.dewPoint}°C" : "--"}.'
+                : 'Không khí (SHT30): ${firstSt.airTemp != null ? "${firstSt.airTemp}°C" : "--"} · Độ ẩm: ${firstSt.airHum != null ? "${firstSt.airHum}%" : "--"} · Nước DS18B20: ${firstSt.probeTemp != null ? "${firstSt.probeTemp}°C" : "--"}.';
           });
           return;
         }

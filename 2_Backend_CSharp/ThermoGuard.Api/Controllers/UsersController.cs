@@ -118,16 +118,20 @@ public class UsersController : ControllerBase
     public IActionResult GetUserStations(int id)
     {
         var stationIds = _store.GetStationIdsForUser(id);
-        var stations = _store.Devices.Where(d => stationIds.Contains(d.Id)).Select(d => new
+        var stations = _store.Stations.Where(s => stationIds.Contains(s.Id)).Select(s =>
         {
-            id = d.Id,
-            device_code = d.DeviceCode,
-            name = d.Name,
-            location = d.Location,
-            status = d.Status,
-            online = d.Online,
-            relay_label = d.RelayLabel,
-            relay_state = d.RelayState
+            var d = _store.Devices.FirstOrDefault(x => x.StationId == s.Id || x.Id == s.Id);
+            return new
+            {
+                id = s.Id,
+                device_code = d?.DeviceCode ?? "",
+                name = s.Name,
+                location = s.Location ?? d?.Location,
+                status = d?.Status ?? "OFFLINE",
+                online = d?.Online ?? false,
+                relay_label = s.RelayLabel ?? d?.RelayLabel ?? "Rơ-le 5V",
+                relay_state = d?.RelayState ?? 0
+            };
         }).ToList();
 
         return Ok(new { ok = true, user_id = id, total = stations.Count, stations });

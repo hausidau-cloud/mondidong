@@ -29,24 +29,29 @@ interface Props {
 const OLED_PRESETS = ['DANG BAO TRI', 'KHONG MO CUA TU', 'KIEM TRA BON NUOC', 'LIEN HE KY THUAT'];
 
 const CONDITION_OPTIONS = [
-  { value: 'TEMP_GT', label: 'Nhiệt độ không khí ≥ (°C)', defaultVal: 35, unit: '°C' },
-  { value: 'TEMP_LT', label: 'Nhiệt độ không khí ≤ (°C)', defaultVal: 22, unit: '°C' },
-  { value: 'HUM_GT', label: 'Độ ẩm không khí ≥ (%)', defaultVal: 75, unit: '%' },
-  { value: 'HUM_LT', label: 'Độ ẩm không khí ≤ (%)', defaultVal: 45, unit: '%' },
-  { value: 'PROBE_GT', label: 'Nhiệt độ nước DS18 ≥ (°C)', defaultVal: 36, unit: '°C' },
-  { value: 'PROBE_LT', label: 'Nhiệt độ nước DS18 ≤ (°C)', defaultVal: 20, unit: '°C' },
-  { value: 'TDS_GT', label: 'Độ sạch nước TDS ≥ (ppm)', defaultVal: 300, unit: 'ppm' },
-  { value: 'LIGHT_GT', label: 'Trời tối (Độ tối ≥ %)', defaultVal: 60, unit: '%' },
-  { value: 'LIGHT_LT', label: 'Trời sáng (Độ tối ≤ %)', defaultVal: 30, unit: '%' },
-  { value: 'DEW_MARGIN_LT', label: 'Biên đọng sương ≤ (°C)', defaultVal: 2.5, unit: '°C' },
+  { value: 'TEMP_GT', label: 'Nhiệt độ không khí ≥ (°C)', defaultVal: 35, unit: '°C', picoOnly: false },
+  { value: 'TEMP_LT', label: 'Nhiệt độ không khí ≤ (°C)', defaultVal: 22, unit: '°C', picoOnly: false },
+  { value: 'HUM_GT', label: 'Độ ẩm không khí ≥ (%)', defaultVal: 75, unit: '%', picoOnly: false },
+  { value: 'HUM_LT', label: 'Độ ẩm không khí ≤ (%)', defaultVal: 45, unit: '%', picoOnly: false },
+  { value: 'PROBE_GT', label: 'Nhiệt độ nước DS18 ≥ (°C)', defaultVal: 36, unit: '°C', picoOnly: true },
+  { value: 'PROBE_LT', label: 'Nhiệt độ nước DS18 ≤ (°C)', defaultVal: 20, unit: '°C', picoOnly: true },
+  { value: 'TDS_GT', label: 'Độ sạch nước TDS ≥ (ppm)', defaultVal: 300, unit: 'ppm', picoOnly: true },
+  { value: 'LIGHT_GT', label: 'Trời tối (Độ tối ≥ %)', defaultVal: 60, unit: '%', picoOnly: true },
+  { value: 'LIGHT_LT', label: 'Trời sáng (Độ tối ≤ %)', defaultVal: 30, unit: '%', picoOnly: true },
+  { value: 'DEW_MARGIN_LT', label: 'Biên đọng sương ≤ (°C)', defaultVal: 2.5, unit: '°C', picoOnly: false },
 ];
 
-const TARGET_OPTIONS = [
+const PICO_TARGET_OPTIONS = [
   { id: 'misting', name: 'Hệ thống Phun sương / Rơ-le 5V' },
   { id: 'fan', name: 'Quạt thông gió đối lưu' },
   { id: 'pump', name: 'Máy bơm / Xả lọc nước' },
   { id: 'light', name: 'Đèn chiếu sáng & Quang hợp' },
   { id: 'siren', name: 'Còi hú cảnh báo' },
+  { id: 'none', name: 'Chỉ gửi thông báo cảnh báo' },
+];
+
+const ESP_TARGET_OPTIONS = [
+  { id: 'relay', name: 'Đèn LED cảnh báo GPIO 2' },
   { id: 'none', name: 'Chỉ gửi thông báo cảnh báo' },
 ];
 
@@ -57,6 +62,7 @@ const QUICK_RULE_TEMPLATES = [
     cond: 'TEMP_GT',
     val: 35,
     target: 'misting',
+    picoOnly: false,
   },
   {
     label: '🧪 Nước TDS ≥ 300 ppm → Báo + Bơm lọc',
@@ -64,6 +70,7 @@ const QUICK_RULE_TEMPLATES = [
     cond: 'TDS_GT',
     val: 300,
     target: 'pump',
+    picoOnly: true,
   },
   {
     label: '💧 Độ ẩm ≥ 80% → Báo + Quạt thông gió',
@@ -71,6 +78,7 @@ const QUICK_RULE_TEMPLATES = [
     cond: 'HUM_GT',
     val: 80,
     target: 'fan',
+    picoOnly: false,
   },
   {
     label: '🌫️ Biên sương ≤ 2.5°C → Báo chống ngưng tụ',
@@ -78,6 +86,7 @@ const QUICK_RULE_TEMPLATES = [
     cond: 'DEW_MARGIN_LT',
     val: 2.5,
     target: 'fan',
+    picoOnly: false,
   },
 ];
 
@@ -104,11 +113,15 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
   const [rName, setRName] = useState('');
   const [rCond, setRCond] = useState('TEMP_GT');
   const [rThreshold, setRThreshold] = useState('35');
-  const [rTarget, setRTarget] = useState('misting');
+  const [rTarget, setRTarget] = useState(() => (esp ? 'relay' : 'misting'));
   const [rAction, setRAction] = useState('ACTUATOR_ON');
   const [rDuration, setRDuration] = useState('0');
   const [rNotify, setRNotify] = useState(true);
   const [rRunOnce, setRRunOnce] = useState(false);
+
+  const availableConditions = esp ? CONDITION_OPTIONS.filter((c) => !c.picoOnly) : CONDITION_OPTIONS;
+  const availableTargets = esp ? ESP_TARGET_OPTIONS : PICO_TARGET_OPTIONS;
+  const availableTemplates = esp ? QUICK_RULE_TEMPLATES.filter((t) => !t.picoOnly) : QUICK_RULE_TEMPLATES;
 
   const loadAll = useCallback(async () => {
     try {
@@ -247,7 +260,8 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
     notify?: boolean;
     runOnce?: boolean;
   }) => {
-    const tObj = TARGET_OPTIONS.find((x) => x.id === params.target);
+    const effectiveTarget = esp && params.target !== 'none' ? 'relay' : params.target;
+    const tObj = [...PICO_TARGET_OPTIONS, ...ESP_TARGET_OPTIONS].find((x) => x.id === effectiveTarget);
     try {
       await api.saveAutomation({
         id: `rule_${Date.now()}`,
@@ -257,9 +271,9 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
         is_enabled: true,
         condition_type: params.cond,
         threshold_value: params.threshold,
-        action_type: params.action || 'ACTUATOR_ON',
-        target_id: params.target,
-        target_name: tObj?.name || params.target,
+        action_type: effectiveTarget === 'relay' ? 'RELAY_ON' : params.action || 'ACTUATOR_ON',
+        target_id: effectiveTarget,
+        target_name: tObj?.name || effectiveTarget,
         target_level: 1,
         duration_seconds: params.duration ?? 0,
         notify_alert: params.notify ?? true,
@@ -418,83 +432,117 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
           )}
         </div>
 
-        {/* Virtual SSD1306 128x64 OLED Preview + Sender */}
-        <div className="tg-card p-5">
-          <div className="flex items-center justify-between mb-3">
+        {/* Virtual SSD1306 128x64 OLED Preview (Pico 2 W) OR ESP32 NodeMCU Hardware Panel */}
+        {!esp ? (
+          <div className="tg-card p-5">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h4 className="text-base font-bold text-white flex items-center gap-2">
+                  <Monitor className="w-5 h-5 text-teal-400" />
+                  Màn hình OLED SSD1306 128×64 Trực tiếp
+                </h4>
+                <p className="text-xs text-slate-400">Mô phỏng đúng 5 dòng hiển thị tại mạch phần cứng Pico 2 W</p>
+              </div>
+              <span className="text-[11px] font-mono-num text-slate-400">{oledText.length}/21 ký tự</span>
+            </div>
+
+            {/* Retro Dual-Color Yellow/Cyan SSD1306 Screen */}
+            <div className="mx-auto max-w-md p-3.5 rounded-2xl bg-[#03060A] border-2 border-slate-700/80 shadow-inner font-mono-num text-xs leading-relaxed">
+              <div className="flex items-center justify-between text-amber-300 font-bold border-b border-amber-400/20 pb-1 mb-1.5">
+                <span>{station.device_code || 'PICO 1'}</span>
+                <span className="px-1.5 py-0.2 rounded bg-cyan-400 text-[#03060A] text-[10px]">
+                  {station.online ? station.status : 'OFF'}
+                </span>
+              </div>
+              <div className="text-cyan-300 space-y-0.5">
+                <div>
+                  Air:{station.air_temp != null ? station.air_temp.toFixed(1) : '--'}C{' '}
+                  {station.air_hum != null ? station.air_hum.toFixed(1) : '--'}%
+                </div>
+                <div>
+                  Nuoc:{station.probe_temp != null ? station.probe_temp.toFixed(1) : '--'}C TDS:{station.tds ?? 0}p
+                </div>
+                <div>
+                  Toi:{station.light_pct ?? 0}% R:{station.relay_state ? 'BAT' : 'TAT'} [{station.relay_mode?.[0] || 'A'}]
+                </div>
+                <div className="text-emerald-300 truncate">
+                  {station.oled_msg || oledText ? `> ${(oledText || station.oled_msg || '').toUpperCase()}` : `WiFi ${station.rssi ?? -70}dBm`}
+                </div>
+              </div>
+            </div>
+
+            <form onSubmit={handleOled} className="mt-3.5 flex flex-wrap items-center gap-2">
+              <input
+                className="tg-input flex-1 min-w-[160px] font-mono-num text-xs"
+                maxLength={21}
+                placeholder="Gửi dòng thông báo không dấu lên OLED..."
+                value={oledText}
+                onChange={(e) => setOledText(e.target.value)}
+              />
+              <button
+                type="submit"
+                className="px-4 py-2.5 rounded-xl bg-teal-400 text-[#04131D] font-bold text-xs flex items-center gap-1.5 hover:bg-teal-300 cursor-pointer shrink-0"
+              >
+                <Send className="w-3.5 h-3.5" /> Gửi OLED
+              </button>
+              <button
+                type="button"
+                onClick={() => sendOledMessage('')}
+                className="px-3 py-2.5 rounded-xl bg-[#141C26] border border-slate-700 text-xs text-slate-300 hover:text-white cursor-pointer shrink-0"
+              >
+                Mặc định
+              </button>
+            </form>
+
+            <div className="mt-2.5 flex flex-wrap gap-1.5">
+              {OLED_PRESETS.map((msg) => (
+                <button
+                  key={msg}
+                  type="button"
+                  onClick={() => sendOledMessage(msg)}
+                  className="px-2.5 py-1 rounded-full bg-[#141C26] border border-slate-700/70 text-[11px] font-mono-num text-slate-300 hover:border-teal-400/50 hover:text-teal-300 cursor-pointer"
+                >
+                  {msg}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="tg-card p-5 flex flex-col justify-between">
             <div>
               <h4 className="text-base font-bold text-white flex items-center gap-2">
-                <Monitor className="w-5 h-5 text-teal-400" />
-                Màn hình OLED SSD1306 128×64 Trực tiếp
+                <Lightbulb className="w-5 h-5 text-amber-400" />
+                Trạng thái Phần cứng ESP32 NodeMCU
               </h4>
-              <p className="text-xs text-slate-400">Mô phỏng đúng 5 dòng hiển thị tại mạch phần cứng Pico 2 W</p>
+              <p className="text-xs text-slate-400 mt-0.5">
+                Mạch ESP32 kết nối cảm biến nhiệt ẩm số DHT11 (GPIO 4) và đèn LED cảnh báo (GPIO 2)
+              </p>
             </div>
-            <span className="text-[11px] font-mono-num text-slate-400">{oledText.length}/21 ký tự</span>
-          </div>
-
-          {/* Retro Dual-Color Yellow/Cyan SSD1306 Screen */}
-          <div className="mx-auto max-w-md p-3.5 rounded-2xl bg-[#03060A] border-2 border-slate-700/80 shadow-inner font-mono-num text-xs leading-relaxed">
-            <div className="flex items-center justify-between text-amber-300 font-bold border-b border-amber-400/20 pb-1 mb-1.5">
-              <span>{station.device_code || 'PICO 1'}</span>
-              <span className="px-1.5 py-0.2 rounded bg-cyan-400 text-[#03060A] text-[10px]">
-                {station.online ? station.status : 'OFF'}
-              </span>
-            </div>
-            <div className="text-cyan-300 space-y-0.5">
-              <div>
-                Air:{station.air_temp != null ? station.air_temp.toFixed(1) : '--'}C{' '}
-                {station.air_hum != null ? station.air_hum.toFixed(1) : '--'}%
+            <div className="my-4 grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-[#141C26] border border-slate-800">
+                <div className="text-slate-400">Cảm biến DHT11 (GPIO 4)</div>
+                <div className="text-base font-extrabold font-mono-num text-sky-300 mt-1">
+                  {station.air_temp != null ? `${station.air_temp.toFixed(1)}°C` : '--'} ·{' '}
+                  {station.air_hum != null ? `${station.air_hum.toFixed(0)}%` : '--'}
+                </div>
               </div>
-              <div>
-                Nuoc:{station.probe_temp != null ? station.probe_temp.toFixed(1) : '--'}C TDS:{station.tds ?? 0}p
-              </div>
-              <div>
-                Toi:{station.light_pct ?? 0}% R:{station.relay_state ? 'BAT' : 'TAT'} [{station.relay_mode?.[0] || 'A'}]
-              </div>
-              <div className="text-emerald-300 truncate">
-                {station.oled_msg || oledText ? `> ${(oledText || station.oled_msg || '').toUpperCase()}` : `WiFi ${station.rssi ?? -70}dBm`}
+              <div className="p-3.5 rounded-xl bg-[#141C26] border border-slate-800">
+                <div className="text-slate-400">Đèn LED Onboard (GPIO 2)</div>
+                <div className={`text-base font-extrabold mt-1 ${station.relay_state ? 'text-amber-300' : 'text-slate-400'}`}>
+                  {station.relay_state ? 'ĐANG SÁNG (ON)' : 'ĐANG TẮT (OFF)'}
+                </div>
               </div>
             </div>
+            <div className="p-3 rounded-xl bg-sky-500/8 border border-sky-400/25 text-xs text-slate-300">
+              Lệnh Bật / Tắt / Tự động được đẩy trực tiếp qua <strong>MQTT Real-time (&lt; 0.2s)</strong> tới topic{' '}
+              <code className="text-sky-300">thermoguard/devices/{(station.device_code || 'ESP32-1').replace(/\s+/g, '_')}/cmd</code>.
+            </div>
           </div>
-
-          <form onSubmit={handleOled} className="mt-3.5 flex flex-wrap items-center gap-2">
-            <input
-              className="tg-input flex-1 min-w-[160px] font-mono-num text-xs"
-              maxLength={21}
-              placeholder="Gửi dòng thông báo không dấu lên OLED..."
-              value={oledText}
-              onChange={(e) => setOledText(e.target.value)}
-            />
-            <button
-              type="submit"
-              className="px-4 py-2.5 rounded-xl bg-teal-400 text-[#04131D] font-bold text-xs flex items-center gap-1.5 hover:bg-teal-300 cursor-pointer shrink-0"
-            >
-              <Send className="w-3.5 h-3.5" /> Gửi OLED
-            </button>
-            <button
-              type="button"
-              onClick={() => sendOledMessage('')}
-              className="px-3 py-2.5 rounded-xl bg-[#141C26] border border-slate-700 text-xs text-slate-300 hover:text-white cursor-pointer shrink-0"
-            >
-              Mặc định
-            </button>
-          </form>
-
-          <div className="mt-2.5 flex flex-wrap gap-1.5">
-            {OLED_PRESETS.map((msg) => (
-              <button
-                key={msg}
-                type="button"
-                onClick={() => sendOledMessage(msg)}
-                className="px-2.5 py-1 rounded-full bg-[#141C26] border border-slate-700/70 text-[11px] font-mono-num text-slate-300 hover:border-teal-400/50 hover:text-teal-300 cursor-pointer"
-              >
-                {msg}
-              </button>
-            ))}
-          </div>
-        </div>
+        )}
       </div>
 
-      {/* Row 2: 5 External Actuators */}
+      {/* Row 2: 5 External Actuators (Pico 2 W only) */}
+      {!esp && (
       <div className="tg-card p-5">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
           <div>
@@ -591,6 +639,7 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
           })}
         </div>
       </div>
+      )}
 
       {/* Row 3: 3-Step Simplified Automation + 4-Step Closed-Loop Hysteresis + Countdown */}
       <div className="grid xl:grid-cols-12 gap-5">
@@ -619,7 +668,7 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
             <span className="text-[11px] text-slate-400 flex items-center gap-1">
               <Sparkles className="w-3.5 h-3.5 text-amber-300" /> Mẫu 1 chạm:
             </span>
-            {QUICK_RULE_TEMPLATES.map((tpl) => (
+            {availableTemplates.map((tpl) => (
               <button
                 key={tpl.label}
                 type="button"
@@ -628,14 +677,14 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
                     name: tpl.name,
                     cond: tpl.cond,
                     threshold: tpl.val,
-                    target: tpl.target,
+                    target: esp ? 'relay' : tpl.target,
                     notify: true,
                     runOnce: false,
                   })
                 }
                 className="px-2.5 py-1 rounded-full bg-[#141C26] border border-slate-700/70 text-[11px] text-slate-200 hover:border-sky-400/50 hover:text-sky-300 transition cursor-pointer"
               >
-                {tpl.label}
+                {esp ? tpl.label.replace('Phun sương', 'Đèn LED').replace('Quạt thông gió', 'Đèn LED') : tpl.label}
               </button>
             ))}
           </div>
@@ -657,7 +706,7 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
                       if (found) setRThreshold(String(found.defaultVal));
                     }}
                   >
-                    {CONDITION_OPTIONS.map((o) => (
+                    {availableConditions.map((o) => (
                       <option key={o.value} value={o.value}>
                         {o.label}
                       </option>
@@ -682,7 +731,7 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
                     Bước 2: Tự động xử lý trên thiết bị
                   </label>
                   <select className="tg-input w-full text-sm" value={rTarget} onChange={(e) => setRTarget(e.target.value)}>
-                    {TARGET_OPTIONS.map((o) => (
+                    {availableTargets.map((o) => (
                       <option key={o.id} value={o.id}>
                         {o.name}
                       </option>
@@ -943,7 +992,11 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
                 className="p-3 rounded-xl bg-[#141C26] border border-slate-800 flex items-center justify-between text-xs"
               >
                 <div>
-                  <div className="font-bold text-white">Chuyển sang {sc.target_mode}</div>
+                  <div className="font-bold text-white">
+                    {sc.type === 'DAILY' && sc.time_of_day
+                      ? `Hàng ngày ${sc.time_of_day} → ${sc.target_mode}`
+                      : `Chuyển sang ${sc.target_mode}`}
+                  </div>
                   <div className="text-slate-400 font-mono-num mt-0.5">
                     Còn lại: {Math.max(0, Math.ceil(sc.seconds_remaining / 60))} phút ({sc.seconds_remaining}s)
                   </div>

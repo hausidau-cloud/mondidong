@@ -211,7 +211,7 @@ class _AiChatSheetState extends State<_AiChatSheet> {
                   SnackBar(
                     content: Text(
                       newKey.isNotEmpty
-                          ? '✨ Đã kích hoạt Google Gemini 1.5 Flash thành công!'
+                          ? '✨ Đã kích hoạt Google Gemini 2.5 Flash thành công!'
                           : 'Đã lưu cấu hình.',
                     ),
                   ),
@@ -311,7 +311,7 @@ $realData
 
 KIẾN THỨC CHUYÊN SÂU:
 - Điểm đọng sương Td tính bằng công thức Magnus-Tetens. Nếu hiệu số (T - Td) <= 2.0°C là cực kỳ nguy hiểm, hơi nước ngưng tụ làm chập chân linh kiện bo mạch, cần BẬT ngay quạt thông gió hoặc bóng đèn sưởi nhiệt.
-- Phần cứng: ESP32 / Raspberry Pi Pico W, cảm biến DHT11 (GPIO 4), DS18B20 (GPIO 15), Rơ-le 5V cách ly quang (GPIO 23).
+- Phần cứng: Trạm 1 dùng Raspberry Pi Pico 2 W (SHT30 GP16/17, DS18B20 GP22, TDS Meter GP27, Quang trở MKE-S02 GP26, GPS NEO-6M GP0/1, OLED GP14/15, Rơ-le 5V GP13); Trạm 2 dùng ESP32 NodeMCU (DHT11 GPIO 4, LED cảnh báo GPIO 2).
 - Bảo mật: HMAC-SHA256 Anti-Replay & Nonce chống tấn công phát lại.
 - Bạn có quyền AI Agent điều khiển phần cứng khi người dùng yêu cầu (Bật/Tắt Rơ-le, Chuyển AUTO, Đổi ngưỡng).
 
@@ -382,9 +382,9 @@ YÊU CẦU: Trả lời bằng tiếng Việt, súc tích, chuyên nghiệp, th�
     if (!hasData) {
       return '⚠️ **Trạm ${s.name} hiện chưa có dữ liệu đo đạc thực tế** từ cảm biến (hoặc thiết bị đang ngoại tuyến).\n\n'
           'Để đưa trạm vào hoạt động, bạn hãy kiểm tra:\n'
-          '1. Nguồn nuôi 5V 2A cho vi điều khiển (ESP32 hoặc Raspberry Pi Pico W).\n'
-          '2. Chân cắm tín hiệu cảm biến DHT11 vào GPIO 4 và có điện trở kéo lên 4.7kΩ.\n'
-          '3. Cấu hình SSID/Password Wi-Fi 2.4GHz và API Key trong file `config.py`.';
+          '1. Nguồn nuôi 5V qua cổng USB cho mạch ${s.isEsp32 ? "ESP32 NodeMCU" : "Raspberry Pi Pico 2 W"}.\n'
+          '2. Kết nối cảm biến ${s.isEsp32 ? "DHT11 vào chân GPIO 4" : "SHT30 (GP16/17), DS18B20 (GP22) và TDS Meter (GP27)"}.\n'
+          '3. Danh sách Wi-Fi 2.4GHz (`WIFI_LIST`) và `API_KEY` trong file `config.py`.';
     }
 
     final t = s.airTemp!;
@@ -422,7 +422,7 @@ YÊU CẦU: Trả lời bằng tiếng Việt, súc tích, chuyên nghiệp, th�
 
     // 5. Hỏi về Rơ-le
     if (lower.contains('rơ-le') || lower.contains('relay') || lower.contains('bóng đèn') || lower.contains('không bật') || lower.contains('không nhảy')) {
-      return '⚡ **Xử lý Rơ-le (Hiện tại: ${(relayState == 1 ? "BẬT" : "TẮT")}):** 1. Thử bật thủ công bằng nút ON trên tab Điều khiển. 2. Kiểm tra chân tín hiệu GPIO 23 và nguồn nuôi 5V/2A cho ESP32. 3. Ở chế độ AUTO, rơ-le chỉ nhảy khi nhiệt độ vượt $tMax°C hoặc chênh lệch sương <= 2.5°C.';
+      return '⚡ **Xử lý Rơ-le / LED (Hiện tại: ${(relayState == 1 ? "BẬT" : "TẮT")}):** 1. Thử bật thủ công bằng nút ON trên tab Điều khiển. 2. Kiểm tra chân tín hiệu ${s.isEsp32 ? "GPIO 2 (ESP32)" : "GP13 (Pico 2 W)"} và nguồn 5V. 3. Ở chế độ AUTO, mạch tự kích hoạt khi vượt $tMax°C hoặc chênh lệch sương <= 2.5°C.';
     }
 
     // 6. Hỏi về Wi-Fi

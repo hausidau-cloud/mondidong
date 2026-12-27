@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Activity, Image as ImageIcon, MessageSquare, Send, Trash2, X } from 'lucide-react';
 import { api } from '../lib/api';
 import { useSession } from '../context/SessionContext';
+import { isEsp32Station } from '../types/models';
 import type { TeamMessageItem } from '../types/models';
 
 const CATEGORIES = [
@@ -45,7 +46,10 @@ export const MessagesPage: React.FC = () => {
   const handleAttachTelemetry = () => {
     const st = channelId > 0 ? stations.find((s) => s.id === channelId) : stations[0];
     if (!st) return;
-    const snap = `${st.name}: Air ${st.air_temp?.toFixed(1) ?? '--'}°C · Hum ${st.air_hum?.toFixed(0) ?? '--'}% · Nước ${st.probe_temp?.toFixed(1) ?? '--'}°C · TDS ${st.tds ?? '--'}ppm · Relay ${st.relay_state ? 'ON' : 'OFF'}`;
+    const esp = isEsp32Station(st);
+    const snap = esp
+      ? `${st.name}: Air ${st.air_temp?.toFixed(1) ?? '--'}°C · Hum ${st.air_hum?.toFixed(0) ?? '--'}% · Sương ${st.dew_point?.toFixed(1) ?? '--'}°C · LED ${st.relay_state ? 'ON' : 'OFF'}`
+      : `${st.name}: Air ${st.air_temp?.toFixed(1) ?? '--'}°C · Hum ${st.air_hum?.toFixed(0) ?? '--'}% · Nước ${st.probe_temp?.toFixed(1) ?? '--'}°C · TDS ${st.tds ?? '--'}ppm · Relay ${st.relay_state ? 'ON' : 'OFF'}`;
     setAttachTelemetry(snap);
   };
 
@@ -55,7 +59,32 @@ export const MessagesPage: React.FC = () => {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        setAttachImage(reader.result);
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 720;
+          let { width, height } = img;
+          if (width > maxDim || height > maxDim) {
+            if (width >= height) {
+              height = Math.round((height * maxDim) / width);
+              width = maxDim;
+            } else {
+              width = Math.round((width * maxDim) / height);
+              height = maxDim;
+            }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = width;
+          canvas.height = height;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, width, height);
+            setAttachImage(canvas.toDataURL('image/jpeg', 0.6));
+          } else {
+            setAttachImage(reader.result as string);
+          }
+        };
+        img.onerror = () => setAttachImage(reader.result as string);
+        img.src = reader.result;
       }
     };
     reader.readAsDataURL(file);

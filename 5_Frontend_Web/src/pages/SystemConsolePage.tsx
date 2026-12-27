@@ -50,8 +50,8 @@ const PICO_PINS = [
 ];
 
 const ESP32_PINS = [
-  { pin: 'GPIO 4', bus: '1-Wire', module: 'DHT11 Cảm biến nhiệt ẩm không khí' },
-  { pin: 'GPIO 2 / 23', bus: 'Digital OUT', module: 'LED cảnh báo & trạng thái Rơ-le' },
+  { pin: 'GPIO 4', bus: '1-Wire Digital', module: 'DHT11 Cảm biến nhiệt ẩm không khí' },
+  { pin: 'GPIO 2', bus: 'Digital OUT', module: 'Đèn LED Onboard báo trạng thái & cảnh báo' },
 ];
 
 export const SystemConsolePage: React.FC = () => {

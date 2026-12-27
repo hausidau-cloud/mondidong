@@ -342,11 +342,11 @@ class _DevicesScreenState extends State<DevicesScreen> {
   void _showDeviceCreatedDialog(String name, String code, String apiKey, String? stationName) {
     final codeSnippet = 'DEVICE_CODE = "$code"\nAPI_KEY     = "$apiKey"';
     final fullConfig = '''# =====================================================================
-# CAU HINH TRAM GIAM SAT IOT - RASPBERRY PI PICO 2 W
+# CAU HINH TRAM GIAM SAT IOT - THERMOGUARD MICROPYTHON
 # =====================================================================
 WIFI_LIST = [
-    ("_hhau.05_", "00000000"),
-    ("iPhone", "88888888"),
+    ("VIETTEL_AP_054048", "1234567890a"),
+    ("HHN", "1234567890"),
 ]
 
 SERVER_URL = "${Session.I.baseUrl}"
@@ -453,7 +453,7 @@ SEND_INTERVAL_DEFAULT = 2
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Vì Pico 2 W là mạch phần cứng cắm USB, Cloud không thể tự ghi vào chip nhớ khi mạch chưa kết nối mạng. Antigravity đã tự động cập nhật sẵn mã "$code" & API Key vào file 1_Firmware_Pico2W/config.py trong máy tính của bạn rồi!',
+                    'Sao chép mã DEVICE_CODE = "$code" và API_KEY phía trên dán vào file config.py trên mạch vi điều khiển qua Thonny (hoặc dùng tính năng Cập nhật Firmware OTA qua Wi-Fi).',
                     style: const TextStyle(fontSize: 11.5, color: AppColors.text2, height: 1.45),
                   ),
                 ),
@@ -606,18 +606,19 @@ SEND_INTERVAL_DEFAULT = 2
   }
 
   void _copyConfigSnippet(Station d) {
-    final snippet = '''
-# ========================================================
+    final snippet = '''# ========================================================
 # File cau hinh config.py cho vi dieu khien ${d.code}
 # ========================================================
-WIFI_SSID = "YOUR_WIFI_NAME"
-WIFI_PASS = "YOUR_WIFI_PASSWORD"
+WIFI_LIST = [
+    ("VIETTEL_AP_054048", "1234567890a"),
+    ("HHN", "1234567890"),
+]
 
 SERVER_URL = "${Session.I.baseUrl}"
 DEVICE_CODE = "${d.code}"
 API_KEY = "${d.apiKey ?? 'a1b2c3d4e5f60718293a4b5c6d7e8f90'}"
 
-SEND_INTERVAL = ${d.sendInterval}  # Giay
+SEND_INTERVAL_DEFAULT = ${d.sendInterval}
 ''';
     Clipboard.setData(ClipboardData(text: snippet));
     ScaffoldMessenger.of(context).showSnackBar(

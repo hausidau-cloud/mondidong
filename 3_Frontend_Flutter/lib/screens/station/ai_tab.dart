@@ -758,9 +758,11 @@ class _AiTabState extends State<AiTab> {
     final isDanger = s.severity == 'DANGER';
     final isWarn = s.severity == 'WARN';
     final color = isDanger ? AppColors.danger : (isWarn ? AppColors.warn : AppColors.ok);
+    final isEsp = widget.station.isEsp32;
+    final sensorLabel = isEsp ? 'DHT11' : 'SHT30 & DS18B20';
 
     return SectionCard(
-      title: 'Kiểm định Cảm biến DHT11 & Chẩn đoán Bất thường',
+      title: 'Kiểm định Cảm biến $sensorLabel & Chẩn đoán Bất thường',
       subtitle: 'Thuật toán thống kê phát hiện kẹt dữ liệu, đơ chip & nhiễu xung',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -785,7 +787,7 @@ class _AiTabState extends State<AiTab> {
                           ? 'ĐỘ NHẠY TỐT'
                           : (s.status == 'FROZEN_SUSPECTED'
                               ? 'NGHI VẤN KẸT CẢM BIẾN'
-                              : (s.status == 'SPIKE_DETECTED' ? 'NHIỄU XUNG TÍN HIỆU' : 'MẤT KẾT NỐI DHT11')),
+                              : (s.status == 'SPIKE_DETECTED' ? 'NHIỄU XUNG TÍN HIỆU' : 'MẤT KẾT NỐI $sensorLabel')),
                       style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color),
                     ),
                   ],

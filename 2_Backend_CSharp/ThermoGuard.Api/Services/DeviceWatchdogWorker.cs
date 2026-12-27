@@ -3,11 +3,13 @@ namespace ThermoGuard.Api.Services;
 public class DeviceWatchdogWorker : BackgroundService
 {
     private readonly DataStore _store;
+    private readonly MqttService _mqtt;
     private readonly ILogger<DeviceWatchdogWorker> _logger;
 
-    public DeviceWatchdogWorker(DataStore store, ILogger<DeviceWatchdogWorker> logger)
+    public DeviceWatchdogWorker(DataStore store, MqttService mqtt, ILogger<DeviceWatchdogWorker> logger)
     {
         _store = store;
+        _mqtt = mqtt;
         _logger = logger;
     }
 
@@ -19,7 +21,7 @@ public class DeviceWatchdogWorker : BackgroundService
             {
                 var now = DateTime.UtcNow;
 
-                // 1. Kiem tra hen gio dem nguoc & thoi gian bieu Ro-le (Smart Scheduler)
+                // 1. Kiem tra hen gio dem nguoc & thoi gian bieu Ro-le (Smart Scheduler: COUNTDOWN + DAILY)
                 List<Models.RelayScheduleItem> dueSchedules;
                 lock (_store)
                 {
@@ -28,7 +30,20 @@ public class DeviceWatchdogWorker : BackgroundService
 
                 foreach (var sched in dueSchedules)
                 {
-                    sched.Executed = true;
+                    if (string.Equals(sched.Type, "DAILY", StringComparison.OrdinalIgnoreCase))
+                    {
+                        // Lich hang ngay: lap lai vao cung gio ngay mai (+24h)
+                        while (sched.TriggerAt <= now)
+                        {
+                            sched.TriggerAt = sched.TriggerAt.AddDays(1);
+                        }
+                        sched.Executed = false;
+                    }
+                    else
+                    {
+                        sched.Executed = true;
+                    }
+
                     var dev = _store.GetDevice(sched.DeviceId) ?? _store.Devices.FirstOrDefault(d => d.StationId == sched.StationId);
                     if (dev != null)
                     {
@@ -36,17 +51,22 @@ public class DeviceWatchdogWorker : BackgroundService
                         if (sched.TargetMode == "ON") dev.RelayState = 1;
                         else if (sched.TargetMode == "OFF") dev.RelayState = 0;
 
+                        var reasonTxt = string.Equals(sched.Type, "DAILY", StringComparison.OrdinalIgnoreCase) && !string.IsNullOrEmpty(sched.TimeOfDay)
+                            ? $"Thực thi lịch hàng ngày ({sched.TimeOfDay}): Chuyển Rơ-le sang {sched.TargetMode}"
+                            : $"Thực thi hẹn giờ: Chuyển Rơ-le sang {sched.TargetMode} ({sched.DurationMinutes} phút)";
+
                         _store.AddRelayLog(new Models.RelayLogItem
                         {
                             DeviceId = dev.Id,
                             StationId = dev.StationId ?? dev.Id,
                             Action = sched.TargetMode,
                             Source = "SCHEDULER",
-                            Reason = $"Thực thi hẹn giờ: Chuyển Rơ-le sang {sched.TargetMode} ({sched.DurationMinutes} phút)",
+                            Reason = reasonTxt,
                             FullName = "Hệ thống Hẹn giờ (Smart Scheduler)",
                             CreatedAt = Models.TimeHelper.VnNowStr
                         });
                         _store.UpdateDevice(dev);
+                        _ = _mqtt.PublishCommandAsync(dev.DeviceCode, dev.RelayMode, dev.RelayState);
                         _logger.LogInformation("Smart Scheduler: Đã thực thi Rơ-le {Mode} cho trạm #{StationId}", sched.TargetMode, sched.StationId);
                     }
                 }

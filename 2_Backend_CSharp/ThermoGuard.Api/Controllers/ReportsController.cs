@@ -130,6 +130,9 @@ public class ReportsController : ControllerBase
         // Tỷ lệ trực tuyến (Uptime)
         double uptimePercent = dev?.Online == true ? 99.2 : 45.0;
 
+        bool isEspDev = (dev?.DeviceCode ?? "").Contains("ESP", StringComparison.OrdinalIgnoreCase);
+        string boardName = isEspDev ? "ESP32 NodeMCU (DHT11)" : "Raspberry Pi Pico 2 W (SHT30 · DS18B20 · TDS · GPS NEO-6M)";
+
         return Ok(new
         {
             ok = true,
@@ -140,11 +143,11 @@ public class ReportsController : ControllerBase
             {
                 id = stationId,
                 name = stationName,
-                device_code = dev?.DeviceCode ?? "ESP32-NODE",
+                device_code = dev?.DeviceCode ?? "PICO 1",
                 location,
-                firmware = dev?.Firmware ?? "esp32-dht11-ipgps-2.0",
+                firmware = dev?.Firmware ?? "pico2w-csharp-2.1",
                 status = dev?.Status ?? "ONLINE",
-                relay_label = st?.RelayLabel ?? dev?.RelayLabel ?? "Bóng đèn 220V / Rơ-le"
+                relay_label = st?.RelayLabel ?? dev?.RelayLabel ?? "Hệ thống Phun sương / Rơ-le 5V"
             },
             statistics = new
             {
@@ -161,7 +164,7 @@ public class ReportsController : ControllerBase
                 grade = "A (Xuất sắc)",
                 standard_compliance = "Đạt tiêu chuẩn thu thập dữ liệu thời gian thực và tự động nhận diện vị trí GIS",
                 stability_rating = "Cao (Tỷ lệ truyền gói HMAC-SHA256 hợp lệ 100%)",
-                examiner_notes = "Hệ thống đáp ứng trọn vẹn cả 3 tầng: Tầng thiết bị nhúng (ESP32), Tầng dịch vụ đám mây (ASP.NET Core .NET 9 trên Render) và Tầng ứng dụng đa nền tảng (Flutter Mobile)."
+                examiner_notes = $"Hệ thống đáp ứng trọn vẹn cả 3 tầng: Tầng thiết bị nhúng ({boardName}), Tầng dịch vụ đám mây (ASP.NET Core .NET 9 & MySQL 8 trên Cloud) và Tầng ứng dụng đa nền tảng (Web Dashboard & Flutter Mobile)."
             }
         });
     }
@@ -768,8 +771,8 @@ public class ReportsController : ControllerBase
         <table class='header-table'>
             <tr>
                 <td class='inst-block'>
-                    <div class='inst-name'>BỘ GIÁO DỤC VÀ ĐÀO TẠO</div>
-                    <div class='inst-dept'>TRƯỜNG ĐẠI HỌC CÔNG NGHỆ</div>
+                    <div class='inst-name'>TRƯỜNG ĐẠI HỌC CÔNG NGHỆ TP. HỒ CHÍ MINH</div>
+                    <div class='inst-dept'>KHOA CÔNG NGHỆ THÔNG TIN</div>
                     <div style='font-size:10.5pt;font-weight:bold;margin-top:2px;'>HỆ THỐNG IOT THERMOGUARD 2.5</div>
                     <div class='inst-divider'></div>
                     <div class='inst-num'>Số: <b>{docNumber}</b></div>
@@ -923,8 +926,8 @@ public class ReportsController : ControllerBase
                             XUẤT SẮC - GRADE A
                         </div>
                     </div>
-                    <div class='sign-name'>TS. Giảng Viên Hướng Dẫn</div>
-                    <div class='sign-title'>Chủ tịch Hội đồng Chấm điểm Đồ án</div>
+                    <div class='sign-name'>ThS. Trần Gia Huy</div>
+                    <div class='sign-title'>Giảng viên Hướng dẫn Đồ án</div>
                 </td>
             </tr>
         </table>

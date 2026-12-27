@@ -332,19 +332,19 @@ public class Device
 
     [NotMapped]
     [JsonPropertyName("aqi")]
-    public int? Aqi { get; set; } = 42;
+    public int? Aqi { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("gas_ppm")]
-    public int? GasPpm { get; set; } = 45;
+    public int? GasPpm { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("soil_hum")]
-    public double? SoilHum { get; set; } = 65.0;
+    public double? SoilHum { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("water_level")]
-    public int? WaterLevel { get; set; } = 82;
+    public int? WaterLevel { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("tds")]
@@ -457,19 +457,19 @@ public class ReadingRecord
 
     [NotMapped]
     [JsonPropertyName("aqi")]
-    public int? Aqi { get; set; } = 42;
+    public int? Aqi { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("gas_ppm")]
-    public int? GasPpm { get; set; } = 45;
+    public int? GasPpm { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("soil_hum")]
-    public double? SoilHum { get; set; } = 65.0;
+    public double? SoilHum { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("water_level")]
-    public int? WaterLevel { get; set; } = 82;
+    public int? WaterLevel { get; set; } = null;
 
     [NotMapped]
     [JsonPropertyName("tds")]

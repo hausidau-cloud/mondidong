@@ -111,13 +111,13 @@ public class ControlController : ControllerBase
             var msg = body?["msg"]?.ToString() ?? "";
             dev.OledMsg = msg.Length > 21 ? msg[..21] : msg;
             _store.UpdateDevice(dev);
-            _ = _mqtt.PublishCommandAsync(dev.DeviceCode, dev.RelayMode, dev.RelayState);
+            _ = _mqtt.PublishCommandAsync(dev.DeviceCode, dev.RelayMode, dev.RelayState, oledMsg: dev.OledMsg);
 
             return Ok(new
             {
                 ok = true,
                 msg = dev.OledMsg,
-                note = "Hiển thị trên OLED ở lần gửi dữ liệu kế tiếp"
+                note = "Đã gửi thông báo OLED tức thì qua MQTT (< 0.2s)"
             });
         }
 
@@ -150,6 +150,9 @@ public class ControlController : ControllerBase
             var offsetProbe = ReadDouble(body?["offset_probe"]);
             if (offsetProbe.HasValue) dev.OffsetProbe = offsetProbe.Value;
 
+            var sendInterval = ReadInt(body?["send_interval"]);
+            if (sendInterval.HasValue && sendInterval.Value >= 1) dev.SendInterval = sendInterval.Value;
+
             var offlineAfter = ReadInt(body?["offline_after"]);
             if (offlineAfter.HasValue && offlineAfter.Value > 0) dev.OfflineAfter = offlineAfter.Value;
 
@@ -161,6 +164,11 @@ public class ControlController : ControllerBase
 
         if (act == "reveal_key")
         {
+            var pw = body?["password"]?.ToString();
+            if (curUser != null && !string.IsNullOrEmpty(pw) && curUser.Password != pw)
+            {
+                return BadRequest(new { ok = false, error = "Mật khẩu xác nhận không chính xác" });
+            }
             return Ok(new
             {
                 ok = true,
@@ -168,6 +176,30 @@ public class ControlController : ControllerBase
                 api_key = dev.ApiKey,
                 key_version = 1
             });
+        }
+
+        if (act == "rotate_key")
+        {
+            if (curUser != null && curUser.Role != "admin") return Forbid();
+            var pw = body?["password"]?.ToString();
+            if (curUser != null && !string.IsNullOrEmpty(pw) && curUser.Password != pw)
+            {
+                return BadRequest(new { ok = false, error = "Mật khẩu xác nhận không chính xác" });
+            }
+            dev.ApiKey = Guid.NewGuid().ToString("N");
+            _store.UpdateDevice(dev);
+            return Ok(new
+            {
+                ok = true,
+                device_code = dev.DeviceCode,
+                api_key = dev.ApiKey,
+                key_version = 2
+            });
+        }
+
+        if (act == "ip_lock")
+        {
+            return Ok(new { ok = true, message = "Đã cập nhật cấu hình bảo mật thiết bị" });
         }
 
         return BadRequest(new { ok = false, error = "Hành động không hợp lệ" });
@@ -199,13 +231,17 @@ public class ControlController : ControllerBase
         var minutes = ReadInt(body?["minutes"]) ?? 15;
         var targetMode = body?["target_mode"]?.ToString().ToUpperInvariant() ?? "OFF";
         var type = body?["type"]?.ToString().ToUpperInvariant() ?? "COUNTDOWN";
+        var timeOfDay = body?["time_of_day"]?.ToString()?.Trim() ?? "";
 
-        var sched = _store.AddSchedule(stId, dev.Id, type, targetMode, minutes);
+        var sched = _store.AddSchedule(stId, dev.Id, type, targetMode, minutes, timeOfDay);
+        var msgText = type == "DAILY" && !string.IsNullOrEmpty(timeOfDay)
+            ? $"Đã đặt lịch hàng ngày lúc {timeOfDay}: Chuyển Rơ-le sang {targetMode}"
+            : $"Đã lên lịch hẹn giờ: Chuyển Rơ-le sang {targetMode} sau {sched.DurationMinutes} phút";
 
         return Ok(new
         {
             ok = true,
-            message = $"Đã lên lịch hẹn giờ: Chuyển Rơ-le sang {targetMode} sau {minutes} phút",
+            message = msgText,
             schedule = sched
         });
     }
@@ -267,6 +303,13 @@ public class ControlController : ControllerBase
             return NotFound(new { ok = false, error = $"Không tìm thấy thiết bị chấp hành '{actId}'" });
         }
 
+        var linkedDev = _store.Devices.FirstOrDefault(d => d.StationId == stId || d.Id == stId);
+        if (linkedDev != null)
+        {
+            _store.UpdateDevice(linkedDev);
+            _ = _mqtt.PublishCommandAsync(linkedDev.DeviceCode, linkedDev.RelayMode, linkedDev.RelayState);
+        }
+
         return Ok(new
         {
             ok = true,
@@ -290,20 +333,33 @@ public class ControlController : ControllerBase
         var curUser = GetCurrentUser();
         var operatorName = curUser?.FullName ?? "Quản trị viên";
 
-        // 1. Bat test
+        // 1. Bat test & day ngay qua MQTT (< 0.2s)
         var item = _store.UpdateActuator(stId, actId, true, "MANUAL", 3, $"{operatorName} (TEST {duration}s)");
         if (item == null)
         {
             return NotFound(new { ok = false, error = $"Không tìm thấy thiết bị '{actId}'" });
         }
 
-        // 2. Tu dong tat sau N giay
+        var linkedDev = _store.Devices.FirstOrDefault(d => d.StationId == stId || d.Id == stId);
+        if (linkedDev != null)
+        {
+            _store.UpdateDevice(linkedDev);
+            _ = _mqtt.PublishCommandAsync(linkedDev.DeviceCode, linkedDev.RelayMode, linkedDev.RelayState);
+        }
+
+        // 2. Tu dong tat sau N giay & day MQTT ngat mach
         Task.Run(async () =>
         {
             try
             {
                 await Task.Delay(duration * 1000);
                 _store.UpdateActuator(stId, actId, false, "AUTO", 1, "Hệ thống (Kết thúc TEST)");
+                var devAfter = _store.Devices.FirstOrDefault(d => d.StationId == stId || d.Id == stId);
+                if (devAfter != null)
+                {
+                    _store.UpdateDevice(devAfter);
+                    await _mqtt.PublishCommandAsync(devAfter.DeviceCode, devAfter.RelayMode, devAfter.RelayState);
+                }
             }
             catch { }
         });

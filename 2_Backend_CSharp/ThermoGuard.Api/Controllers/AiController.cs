@@ -18,11 +18,13 @@ public class AiRecommendation
 public class AiController : ControllerBase
 {
     private readonly DataStore _store;
+    private readonly MqttService _mqtt;
     private readonly IConfiguration _config;
 
-    public AiController(DataStore store, IConfiguration config)
+    public AiController(DataStore store, MqttService mqtt, IConfiguration config)
     {
         _store = store;
+        _mqtt = mqtt;
         _config = config;
     }
 
@@ -579,10 +581,9 @@ public class AiController : ControllerBase
         string lastSeen = latest?.RecordedAt ?? dev?.LastSeen ?? "Chưa có";
         bool isOnline = dev?.Online ?? hasRealTelemetry;
 
-        int aqi = dev?.Aqi ?? 42;
-        int gasPpm = dev?.GasPpm ?? 45;
-        double soilHum = dev?.SoilHum ?? 65.0;
-        int waterLevel = dev?.WaterLevel ?? 82;
+        bool isEspNode = devCode.Contains("ESP", StringComparison.OrdinalIgnoreCase);
+        int? tdsVal = isEspNode ? null : (latest?.Tds ?? dev?.Tds);
+        string? waterQual = isEspNode ? null : (latest?.WaterQuality ?? dev?.WaterQuality);
 
         // AI AGENT: Nhận diện ý định & Thực thi hành động thật trên phần cứng (Function / Action Calling)
         var action = DetectActionFromMessage(req.message);
@@ -618,6 +619,7 @@ public class AiController : ControllerBase
                     CreatedAt = TimeHelper.VnNowStr
                 });
                 _store.UpdateDevice(dev);
+                _ = _mqtt.PublishCommandAsync(dev.DeviceCode, dev.RelayMode, dev.RelayState);
                 action.Executed = true;
                 action.Message = $"Đã chuyển Rơ-le sang {targetMode} thành công!";
                 relayState = dev.RelayState;
@@ -649,16 +651,20 @@ public class AiController : ControllerBase
                 ? "NGUY HIỂM: Nguy cơ đọng sương làm ướt bo mạch rất cao!" 
                 : (dewMargin <= 3.5 ? "Cảnh báo nguy cơ ngưng tụ sương" : "Môi trường khô ráo, an toàn");
 
+            string extraPicoSensors = isEspNode
+                ? "- Phần cứng trạm: ESP32 NodeMCU (Cảm biến nhiệt ẩm DHT11 GPIO 4, Đèn LED cảnh báo GPIO 2, định vị Wi-Fi/IP)"
+                : $"- Nhiệt độ nước DS18B20 (GP22): {(probeTemp.HasValue ? $"{probeTemp.Value:F1}°C" : "Đang đo")}\n" +
+                  $"- Độ sạch nước TDS Meter (GP27): {(tdsVal.HasValue ? $"{tdsVal.Value} ppm ({waterQual ?? "SACH"})" : "Đang đo")}\n" +
+                  $"- Độ tối quang trở MKE-S02 (GP26): {lightPct}%";
+
             realDataDesc = $@"DỮ LIỆU ĐO ĐẠC THỰC TẾ TỪ CẢM BIẾN (MỚI NHẤT):
 - Nhiệt độ không khí: {curTemp.Value:F1}°C (Ngưỡng an toàn tối đa: {dev?.AirTempMax ?? 40.0}°C)
 - Độ ẩm không khí: {curHum.Value:F1}% (Ngưỡng an toàn tối đa: {dev?.AirHumMax ?? 75.0}%)
 - Điểm đọng sương Td: {curDew:F1}°C
 - Biên an toàn ngưng tụ sương (T - Td): +{dewMargin:F1}°C -> Đánh giá: {dewEval}
-- Nhiệt độ đầu dò kim loại DS18B20: {(probeTemp.HasValue ? $"{probeTemp.Value:F1}°C" : "Chưa gắn đầu dò")}
-- Cường độ ánh sáng môi trường: {lightPct}%
-- Trạng thái Rơ-le: {(relayState == 1 ? "ĐANG BẬT" : "ĐANG TẮT")} (Chế độ: {relayMode})
+{extraPicoSensors}
+- Trạng thái Rơ-le / LED: {(relayState == 1 ? "ĐANG BẬT" : "ĐANG TẮT")} (Chế độ: {relayMode})
 - Chất lượng sóng Wi-Fi (RSSI): {rssi} dBm ({(rssi >= -65 ? "Sóng mạnh" : rssi >= -75 ? "Sóng trung bình" : "Sóng yếu")})
-- Cảm biến môi trường mở rộng: AQI = {aqi}, Khói/Gas = {gasPpm} ppm, Độ ẩm đất = {soilHum:F1}%, Mực nước bồn = {waterLevel}%
 - Trạng thái hoạt động: {(isOnline ? "TRỰC TUYẾN (ONLINE)" : "NGOẠI TUYẾN (OFFLINE)")} - Bản tin gần nhất: {lastSeen}";
         }
         else
@@ -688,7 +694,7 @@ Bạn đang phân tích và hỗ trợ trực tiếp trạm: **{stationName}** (
 
 KIẾN THỨC CHUYÊN MÔN CỦA BẠN (HÃY ÁP DỤNG ĐỂ GIẢI ĐÁP CHÍNH XÁC):
 1. VẬT LÝ ĐỌNG SƯƠNG: Điểm đọng sương Td tính bằng công thức Magnus-Tetens. Khi hiệu số (T - Td) <= 2.0°C, hơi nước ngưng tụ thành giọt bám trên bo mạch gây chập cháy linh kiện SMD. Cần BẬT quạt thông gió hoặc bóng đèn sưởi nhiệt để xua tan sương.
-2. PHẦN CỨNG & CẢM BIẾN: ESP32 / Raspberry Pi Pico W, cảm biến DHT11 (chân GPIO 4), DS18B20 (chân GPIO 15, trở kéo 4.7k), module Rơ-le 5V cách ly quang (GPIO 23). Nếu cảm biến báo lỗi, kiểm tra lỏng dây hoặc thiếu trở kéo.
+2. PHẦN CỨNG THỰC TẾ: Trạm 1 dùng Raspberry Pi Pico 2 W (SHT30 I2C GP16/GP17, DS18B20 GP22, TDS Meter GP27, Quang trở MKE-S02 GP26, GPS NEO-6M GP0/GP1, OLED SSD1306 GP14/GP15, Rơ-le 5V GP13); Trạm 2 dùng ESP32 NodeMCU (DHT11 GPIO 4, LED cảnh báo GPIO 2).
 3. BẢO MẬT: Mọi gói tin telemetry đều được xác thực HMAC-SHA256 kèm Nonce chống tấn công phát lại (Anti-Replay Attack). Nếu bị từ chối, kiểm tra API Key và chênh lệch đồng hồ thời gian (Timestamp).
 4. TỰ ĐỘNG HÓA IFTTT: Hệ thống tự động kích hoạt Rơ-le theo các ngưỡng: Nhiệt độ vượt ngưỡng max, Biên đọng sương <= ngưỡng, hoặc Trời tối (quang trở).
 5. QUYỀN HẠNH AI AGENT: Bạn có khả năng tự động thực thi lệnh điều khiển phần cứng khi người dùng yêu cầu (Bật/Tắt Rơ-le, chuyển AUTO, đổi ngưỡng nhiệt/ẩm, hẹn giờ).{actionNote}

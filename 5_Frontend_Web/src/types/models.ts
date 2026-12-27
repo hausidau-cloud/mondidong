@@ -189,6 +189,7 @@ export interface RelaySchedule {
   type: string;
   target_mode: string;
   duration_minutes: number;
+  time_of_day?: string;
   seconds_remaining: number;
   executed: boolean;
   created_at: string;

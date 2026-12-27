@@ -66,6 +66,11 @@ public class StationsController : ControllerBase
     [HttpGet]
     public IActionResult Get([FromQuery] int? id)
     {
+        if (_store.Stations.Count == 0 && _store.Devices.Count > 0)
+        {
+            _store.EnsureStationsLinked();
+        }
+
         var curUser = GetCurrentUser();
 
         if (id.HasValue)
@@ -127,7 +132,14 @@ public class StationsController : ControllerBase
             return Ok(new { ok = true, station = stDict, device = stDict });
         }
 
-        var source = _store.Stations
+        IEnumerable<StationItem> filteredStations = _store.Stations;
+        if (curUser != null && !string.Equals(curUser.Role, "admin", StringComparison.OrdinalIgnoreCase))
+        {
+            var allowedIds = _store.GetStationIdsForUser(curUser.Id).ToHashSet();
+            filteredStations = filteredStations.Where(s => allowedIds.Contains(s.Id));
+        }
+
+        var source = filteredStations
             .OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.Id);
 
@@ -518,10 +530,10 @@ public class StationsController : ControllerBase
                 ["pico_temp"] = d.PicoTemp,
                 ["light_raw"] = d.LightRaw,
                 ["light_pct"] = d.LightPct,
-                ["aqi"] = d.Aqi ?? (d.DeviceCode.Contains("ESP32") ? 68 : 38),
-                ["gas_ppm"] = d.GasPpm ?? (d.DeviceCode.Contains("ESP32") ? 62 : 42),
-                ["soil_hum"] = d.SoilHum ?? (d.DeviceCode.Contains("ESP") ? 55.0 : 68.0),
-                ["water_level"] = d.WaterLevel ?? (d.DeviceCode.Contains("ESP") ? 45 : 85),
+                ["aqi"] = d.Aqi,
+                ["gas_ppm"] = d.GasPpm,
+                ["soil_hum"] = d.SoilHum,
+                ["water_level"] = d.WaterLevel,
                 ["tds"] = d.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase) ? null : d.Tds,
                 ["water_quality"] = d.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase) ? null : d.WaterQuality,
                 ["gps_sats"] = d.GpsSats ?? 0,
@@ -575,10 +587,10 @@ public class StationsController : ControllerBase
             ["pico_temp"] = null,
             ["light_raw"] = 0,
             ["light_pct"] = 0,
-            ["aqi"] = 42,
-            ["gas_ppm"] = 45,
-            ["soil_hum"] = 65.0,
-            ["water_level"] = 80,
+            ["aqi"] = null,
+            ["gas_ppm"] = null,
+            ["soil_hum"] = null,
+            ["water_level"] = null,
             ["tds"] = null,
             ["water_quality"] = null,
             ["gps_sats"] = 0,

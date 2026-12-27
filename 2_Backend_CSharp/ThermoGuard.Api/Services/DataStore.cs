@@ -261,48 +261,8 @@ public class DataStore
                 }
             }
 
-            // Dọn dẹp trạm trùng lặp: Giữ đúng 2 trạm duy nhất (Trạm 1: Pico và Trạm 2: ESP32)
-            try
-            {
-                var tram1 = Stations.FirstOrDefault(s => s.Name.ToLower().Contains("tram1") || s.Name.ToLower().Contains("pico"));
-                var tram2 = Stations.FirstOrDefault(s => s.Name.ToLower().Contains("tram2") || s.Name.ToLower().Contains("esp"));
-
-                if (tram1 != null && tram2 != null)
-                {
-                    var extra = Stations.Where(s => s.Id != tram1.Id && s.Id != tram2.Id).ToList();
-                    foreach (var ex in extra)
-                    {
-                        Stations.Remove(ex);
-                        try { db.Stations.Remove(ex); } catch { }
-                    }
-
-                    // Tự động vá liên kết thiết bị nếu StationId trỏ vào trạm không tồn tại hoặc bị lệch
-                    var validIds = new HashSet<int> { tram1.Id, tram2.Id };
-                    foreach (var d in Devices)
-                    {
-                        if (!d.StationId.HasValue || !validIds.Contains(d.StationId.Value))
-                        {
-                            if (d.DeviceCode.Equals("ESP32-1", StringComparison.OrdinalIgnoreCase))
-                                d.StationId = tram2.Id;
-                            else if (d.DeviceCode.Contains("PICO", StringComparison.OrdinalIgnoreCase))
-                                d.StationId = tram1.Id;
-                        }
-                    }
-                    foreach (var dbDev in db.Devices.ToList())
-                    {
-                        if (!dbDev.StationId.HasValue || !validIds.Contains(dbDev.StationId.Value))
-                        {
-                            if (dbDev.DeviceCode.Equals("ESP32-1", StringComparison.OrdinalIgnoreCase))
-                                dbDev.StationId = tram2.Id;
-                            else if (dbDev.DeviceCode.Contains("PICO", StringComparison.OrdinalIgnoreCase))
-                                dbDev.StationId = tram1.Id;
-                        }
-                    }
-
-                    db.SaveChanges();
-                }
-            }
-            catch { }
+            // Dọn dẹp & Tự phục hồi liên kết Trạm - Thiết bị (Trạm 1: Pico 2 W, Trạm 2: ESP32)
+            EnsureStationsLinked();
         }
         catch (Exception ex)
         {
@@ -315,7 +275,11 @@ public class DataStore
             Users.Add(new AppUser { Id = 1, Username = "admin", Password = "password123", FullName = "Quản trị viên Hệ thống", Role = "admin" });
         }
 
-        // Đồng bộ phân công quản trị viên Admin có toàn quyền mọi trạm
+        EnsureAdminStationAssignments();
+    }
+
+    private void EnsureAdminStationAssignments()
+    {
         try
         {
             var adminUsers = Users.Where(u => string.Equals(u.Role, "admin", StringComparison.OrdinalIgnoreCase) || u.Username == "admin").ToList();
@@ -325,13 +289,124 @@ public class DataStore
                 {
                     if (!Assignments.Any(a => a.UserId == adm.Id && a.DeviceId == st.Id))
                     {
-                        var assign = new StationAssignment { UserId = adm.Id, DeviceId = st.Id, AssignedAt = TimeHelper.VnNow };
-                        Assignments.Add(assign);
+                        Assignments.Add(new StationAssignment { UserId = adm.Id, DeviceId = st.Id, AssignedAt = TimeHelper.VnNow });
                     }
                 }
             }
         }
         catch { }
+    }
+
+    /// <summary>
+    /// Tự động phục hồi Trạm 1 (Pico 2 W) & Trạm 2 (ESP32) nếu bảng Stations đang trống hoặc thiết bị trỏ vào StationId không tồn tại
+    /// </summary>
+    public void EnsureStationsLinked()
+    {
+        lock (_lock)
+        {
+            bool hasDangling = Devices.Any(d => !d.StationId.HasValue || !Stations.Any(s => s.Id == d.StationId.Value));
+            if (Stations.Count > 0 && !hasDangling) return;
+
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+                var tram1 = Stations.FirstOrDefault(s => s.Name.ToLower().Contains("tram1") || s.Name.ToLower().Contains("trạm 1") || s.Name.ToLower().Contains("pico"));
+                var tram2 = Stations.FirstOrDefault(s => s.Name.ToLower().Contains("tram2") || s.Name.ToLower().Contains("trạm 2") || s.Name.ToLower().Contains("esp"));
+
+                var picoDev = Devices.FirstOrDefault(d => d.DeviceCode.Contains("PICO", StringComparison.OrdinalIgnoreCase));
+                var espDev = Devices.FirstOrDefault(d => d.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase));
+
+                if (tram1 == null && (picoDev != null || Stations.Count == 0))
+                {
+                    tram1 = new StationItem
+                    {
+                        Name = "Tram1",
+                        Location = picoDev?.Location ?? "GPS Vệ tinh (10.840450, 106.788792)",
+                        Description = "Trạm giám sát IoT Raspberry Pi Pico 2 W (SHT30 · DS18B20 · TDS · GPS NEO-6M · LDR · OLED)",
+                        RelayLabel = "Hệ thống Phun sương / Rơ-le 5V",
+                        InviteCode = "TG-S1-8842",
+                        CreatedAt = TimeHelper.VnNowStr
+                    };
+                    try
+                    {
+                        db.Stations.Add(tram1);
+                        db.SaveChanges();
+                    }
+                    catch
+                    {
+                        if (tram1.Id == 0) tram1.Id = 1;
+                    }
+                    Stations.Add(tram1);
+                }
+
+                if (tram2 == null && (espDev != null || Stations.Count < 2))
+                {
+                    tram2 = new StationItem
+                    {
+                        Name = "Tram2",
+                        Location = espDev?.Location ?? "Nhà trọ 102 - TP. Hồ Chí Minh (10.8220, 106.6257)",
+                        Description = "Trạm giám sát vi khí hậu ESP32 NodeMCU (Cảm biến DHT11 & Đèn LED GPIO 2)",
+                        RelayLabel = "Đèn LED Cảnh báo GPIO 2",
+                        InviteCode = "TG-S2-8842",
+                        CreatedAt = TimeHelper.VnNowStr
+                    };
+                    try
+                    {
+                        db.Stations.Add(tram2);
+                        db.SaveChanges();
+                    }
+                    catch
+                    {
+                        if (tram2.Id == 0) tram2.Id = (tram1?.Id ?? 1) + 1;
+                    }
+                    Stations.Add(tram2);
+                }
+
+                var validIds = Stations.Select(s => s.Id).ToHashSet();
+                bool changedDev = false;
+                foreach (var d in Devices)
+                {
+                    if (!d.StationId.HasValue || !validIds.Contains(d.StationId.Value))
+                    {
+                        if (d.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase) && tram2 != null)
+                        {
+                            d.StationId = tram2.Id;
+                            changedDev = true;
+                        }
+                        else if (tram1 != null)
+                        {
+                            d.StationId = tram1.Id;
+                            changedDev = true;
+                        }
+                    }
+                }
+
+                if (changedDev)
+                {
+                    try
+                    {
+                        foreach (var dbDev in db.Devices.ToList())
+                        {
+                            var mem = Devices.FirstOrDefault(x => x.Id == dbDev.Id);
+                            if (mem != null && mem.StationId.HasValue)
+                            {
+                                dbDev.StationId = mem.StationId;
+                            }
+                        }
+                        db.SaveChanges();
+                    }
+                    catch { }
+                }
+
+                EnsureAdminStationAssignments();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine(">> Note EnsureStationsLinked: " + ex.Message);
+            }
+        }
     }
 
     public List<int> GetStationIdsForUser(int userId)
@@ -1240,6 +1315,12 @@ public class DataStore
                 var dbDev = db.Devices.FirstOrDefault(d => d.Id == dev.Id);
                 if (dbDev != null)
                 {
+                    dbDev.ApiKey = dev.ApiKey;
+                    dbDev.Name = dev.Name;
+                    dbDev.StationId = dev.StationId;
+                    dbDev.Location = dev.Location;
+                    dbDev.RelayLabel = dev.RelayLabel;
+                    dbDev.Description = dev.Description;
                     dbDev.AirTempMax = dev.AirTempMax;
                     dbDev.AirHumMax = dev.AirHumMax;
                     dbDev.ProbeTempMin = dev.ProbeTempMin;
@@ -1248,6 +1329,7 @@ public class DataStore
                     dbDev.Hysteresis = dev.Hysteresis;
                     dbDev.OffsetAir = dev.OffsetAir;
                     dbDev.OffsetProbe = dev.OffsetProbe;
+                    dbDev.SendInterval = dev.SendInterval;
                     dbDev.OfflineAfter = dev.OfflineAfter;
                     dbDev.RelayMode = dev.RelayMode;
                     dbDev.RelayState = dev.RelayState;
@@ -1353,16 +1435,33 @@ public class DataStore
     {
         lock (_lock)
         {
+            var normType = (type ?? "COUNTDOWN").Trim().ToUpperInvariant();
+            DateTime triggerUtc = DateTime.UtcNow.AddMinutes(Math.Max(1, minutes));
+            int effectiveMins = Math.Max(1, minutes);
+
+            if (normType == "DAILY" && !string.IsNullOrWhiteSpace(timeOfDay))
+            {
+                var parts = timeOfDay.Trim().Split(':');
+                if (parts.Length >= 2 && int.TryParse(parts[0], out var hh) && int.TryParse(parts[1], out var mm))
+                {
+                    var nowVn = TimeHelper.VnNow;
+                    var nextVn = new DateTime(nowVn.Year, nowVn.Month, nowVn.Day, Math.Clamp(hh, 0, 23), Math.Clamp(mm, 0, 59), 0);
+                    if (nextVn <= nowVn) nextVn = nextVn.AddDays(1);
+                    triggerUtc = nextVn.AddHours(-7);
+                    effectiveMins = Math.Max(1, (int)Math.Round((nextVn - nowVn).TotalMinutes));
+                }
+            }
+
             var s = new RelayScheduleItem
             {
                 Id = Schedules.Count > 0 ? Schedules.Max(x => x.Id) + 1 : 1,
                 StationId = stationId,
                 DeviceId = deviceId,
-                Type = type,
+                Type = normType,
                 TargetMode = targetMode.ToUpperInvariant(),
-                DurationMinutes = minutes,
-                TimeOfDay = timeOfDay,
-                TriggerAt = DateTime.UtcNow.AddMinutes(minutes),
+                DurationMinutes = effectiveMins,
+                TimeOfDay = timeOfDay?.Trim() ?? "",
+                TriggerAt = triggerUtc,
                 Executed = false,
                 CreatedAt = TimeHelper.VnNowStr
             };

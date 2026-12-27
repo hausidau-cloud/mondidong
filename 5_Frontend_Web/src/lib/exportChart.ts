@@ -122,8 +122,8 @@ export function openMultiStationExecutiveReportA4(params: {
   </div>
   <div class="hdr">
     <div>
-      <b>HỆ THỐNG GIÁM SÁT IOT THERMOGUARD</b><br/>
-      Phòng Điều hành & Kiểm định Môi trường
+      <b>TRƯỜNG ĐẠI HỌC CÔNG NGHỆ TP. HỒ CHÍ MINH</b><br/>
+      Khoa Công nghệ Thông tin · Hệ thống ThermoGuard IoT
     </div>
     <div>
       <b>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br/>
@@ -162,8 +162,8 @@ export function openMultiStationExecutiveReportA4(params: {
   </table>
 
   <div class="sig">
-    <div><b>Người lập báo cáo</b><br/><i>(Ký và ghi rõ họ tên)</i></div>
-    <div><b>Xác nhận Quản trị viên</b><br/><i>(Ký và ghi rõ họ tên)</i></div>
+    <div><b>Sinh viên thực hiện</b><br/><i>(Ký và ghi rõ họ tên)</i><br/><br/><br/><b>Nguyễn Hải Hậu</b></div>
+    <div><b>Giảng viên hướng dẫn</b><br/><i>(Ký và ghi rõ họ tên)</i><br/><br/><br/><b>ThS. Trần Gia Huy</b></div>
   </div>
 </body>
 </html>`;

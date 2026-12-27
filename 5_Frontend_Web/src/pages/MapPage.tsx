@@ -13,7 +13,7 @@ import {
 } from 'lucide-react';
 import { useSession } from '../context/SessionContext';
 import { api } from '../lib/api';
-import { parseCoordinates } from '../types/models';
+import { isEsp32Station, parseCoordinates } from '../types/models';
 import type { GpsRoutePoint, Station } from '../types/models';
 
 interface Props {
@@ -336,7 +336,10 @@ export const MapPage: React.FC<Props> = ({ onSelectStation }) => {
             <div className="flex items-center justify-between">
               <div className="text-xs font-semibold uppercase text-slate-400">Trạm đang chọn</div>
               <span className="text-[11px] text-teal-300 font-mono-num flex items-center gap-1">
-                <Satellite className="w-3.5 h-3.5" /> {selected.gps_sats ?? 0} sats · {routePoints.length} điểm GPS
+                <Satellite className="w-3.5 h-3.5" />{' '}
+                {isEsp32Station(selected)
+                  ? `Wi-Fi / IP · ${routePoints.length} điểm GPS`
+                  : `${selected.gps_sats ?? 0} sats · ${routePoints.length} điểm GPS`}
               </span>
             </div>
             <div className="text-lg font-extrabold text-white">{selected.name}</div>
@@ -348,13 +351,23 @@ export const MapPage: React.FC<Props> = ({ onSelectStation }) => {
                   {selected.air_temp?.toFixed(1) ?? '--'}°C · {selected.air_hum?.toFixed(0) ?? '--'}%
                 </strong>
               </div>
-              <div className="p-2.5 rounded-xl bg-[#141C26]">
-                <span className="text-slate-400 block">Nước / TDS</span>
-                <strong className="text-cyan-300 font-mono-num text-sm">
-                  {selected.probe_temp != null ? `${selected.probe_temp.toFixed(1)}°C` : '--'} ·{' '}
-                  {selected.tds != null ? `${selected.tds}p` : '--'}
-                </strong>
-              </div>
+              {isEsp32Station(selected) ? (
+                <div className="p-2.5 rounded-xl bg-[#141C26]">
+                  <span className="text-slate-400 block">Điểm sương / LED</span>
+                  <strong className="text-teal-300 font-mono-num text-sm">
+                    {selected.dew_point != null ? `${selected.dew_point.toFixed(1)}°C` : '--'} ·{' '}
+                    {selected.relay_state ? 'BẬT' : 'TẮT'}
+                  </strong>
+                </div>
+              ) : (
+                <div className="p-2.5 rounded-xl bg-[#141C26]">
+                  <span className="text-slate-400 block">Nước / TDS</span>
+                  <strong className="text-cyan-300 font-mono-num text-sm">
+                    {selected.probe_temp != null ? `${selected.probe_temp.toFixed(1)}°C` : '--'} ·{' '}
+                    {selected.tds != null ? `${selected.tds}p` : '--'}
+                  </strong>
+                </div>
+              )}
             </div>
 
             {(selected.gps_alt != null || selected.gps_speed != null) && (

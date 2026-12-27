@@ -1590,7 +1590,9 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '${sc.targetMode == "ON" ? "BẬT" : "TẮT"} sau ~$minsLeft phút',
+                      sc.type.toUpperCase() == 'DAILY' && sc.timeOfDay.isNotEmpty
+                          ? 'Hàng ngày ${sc.timeOfDay} → ${sc.targetMode == "ON" ? "BẬT" : (sc.targetMode == "OFF" ? "TẮT" : "AUTO")} (~$minsLeft phút)'
+                          : '${sc.targetMode == "ON" ? "BẬT" : (sc.targetMode == "OFF" ? "TẮT" : "AUTO")} sau ~$minsLeft phút',
                       style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
                     ),
                   ),

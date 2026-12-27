@@ -915,6 +915,7 @@ class RelaySchedule {
   final String type;
   final String targetMode;
   final int durationMinutes;
+  final String timeOfDay;
   final int secondsRemaining;
   final bool executed;
   final String createdAt;
@@ -926,6 +927,7 @@ class RelaySchedule {
     required this.type,
     required this.targetMode,
     required this.durationMinutes,
+    this.timeOfDay = '',
     required this.secondsRemaining,
     required this.executed,
     required this.createdAt,
@@ -939,6 +941,7 @@ class RelaySchedule {
       type: (j['type'] ?? 'COUNTDOWN').toString(),
       targetMode: (j['target_mode'] ?? 'OFF').toString(),
       durationMinutes: (j['duration_minutes'] as num?)?.toInt() ?? 15,
+      timeOfDay: (j['time_of_day'] ?? '').toString(),
       secondsRemaining: (j['seconds_remaining'] as num?)?.toInt() ?? 0,
       executed: j['executed'] == true,
       createdAt: (j['created_at'] ?? '').toString(),

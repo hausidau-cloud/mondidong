@@ -1,4 +1,4 @@
-function x(s,n){if(!s)return!1;const l=s.querySelector("svg");if(!l)return!1;const d=l.cloneNode(!0),h=l.getBoundingClientRect(),a=Math.max(600,Math.round(h.width)),r=Math.max(300,Math.round(h.height));d.setAttribute("width",String(a)),d.setAttribute("height",String(r)),d.setAttribute("xmlns","http://www.w3.org/2000/svg");const g=document.documentElement.classList.contains("light-mode")?"#FFFFFF":"#0F151D",p=new XMLSerializer().serializeToString(d),b=new Blob([p],{type:"image/svg+xml;charset=utf-8"}),c=URL.createObjectURL(b),i=new Image;return i.onload=()=>{const e=document.createElement("canvas");e.width=a*2,e.height=r*2;const o=e.getContext("2d");if(o){o.fillStyle=g,o.fillRect(0,0,e.width,e.height),o.scale(2,2),o.drawImage(i,0,0,a,r);const m=document.createElement("a");m.download=n.endsWith(".png")?n:`${n}.png`,m.href=e.toDataURL("image/png"),m.click()}URL.revokeObjectURL(c)},i.src=c,!0}function u(s){const{stations:n,alerts:l,estKwh:d,estCostVnd:h,wattage:a}=s,r=new Date().toLocaleString("vi-VN",{hour12:!1}),v=n.filter(t=>t.online).length,g=l.filter(t=>!t.is_resolved).length,p=n.map((t,e)=>{var o;return`
+function u(s,n){if(!s)return!1;const l=s.querySelector("svg");if(!l)return!1;const d=l.cloneNode(!0),h=l.getBoundingClientRect(),a=Math.max(600,Math.round(h.width)),r=Math.max(300,Math.round(h.height));d.setAttribute("width",String(a)),d.setAttribute("height",String(r)),d.setAttribute("xmlns","http://www.w3.org/2000/svg");const g=document.documentElement.classList.contains("light-mode")?"#FFFFFF":"#0F151D",p=new XMLSerializer().serializeToString(d),b=new Blob([p],{type:"image/svg+xml;charset=utf-8"}),c=URL.createObjectURL(b),i=new Image;return i.onload=()=>{const e=document.createElement("canvas");e.width=a*2,e.height=r*2;const o=e.getContext("2d");if(o){o.fillStyle=g,o.fillRect(0,0,e.width,e.height),o.scale(2,2),o.drawImage(i,0,0,a,r);const m=document.createElement("a");m.download=n.endsWith(".png")?n:`${n}.png`,m.href=e.toDataURL("image/png"),m.click()}URL.revokeObjectURL(c)},i.src=c,!0}function x(s){const{stations:n,alerts:l,estKwh:d,estCostVnd:h,wattage:a}=s,r=new Date().toLocaleString("vi-VN",{hour12:!1}),v=n.filter(t=>t.online).length,g=l.filter(t=>!t.is_resolved).length,p=n.map((t,e)=>{var o;return`
       <tr>
         <td style="text-align:center">${e+1}</td>
         <td><b>${t.name}</b><br/><span style="color:#475569;font-size:11px">${t.device_code||"Node"}</span></td>
@@ -50,8 +50,8 @@ function x(s,n){if(!s)return!1;const l=s.querySelector("svg");if(!l)return!1;con
   </div>
   <div class="hdr">
     <div>
-      <b>HỆ THỐNG GIÁM SÁT IOT THERMOGUARD</b><br/>
-      Phòng Điều hành & Kiểm định Môi trường
+      <b>TRƯỜNG ĐẠI HỌC CÔNG NGHỆ TP. HỒ CHÍ MINH</b><br/>
+      Khoa Công nghệ Thông tin · Hệ thống ThermoGuard IoT
     </div>
     <div>
       <b>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br/>
@@ -90,8 +90,8 @@ function x(s,n){if(!s)return!1;const l=s.querySelector("svg");if(!l)return!1;con
   </table>
 
   <div class="sig">
-    <div><b>Người lập báo cáo</b><br/><i>(Ký và ghi rõ họ tên)</i></div>
-    <div><b>Xác nhận Quản trị viên</b><br/><i>(Ký và ghi rõ họ tên)</i></div>
+    <div><b>Sinh viên thực hiện</b><br/><i>(Ký và ghi rõ họ tên)</i><br/><br/><br/><b>Nguyễn Hải Hậu</b></div>
+    <div><b>Giảng viên hướng dẫn</b><br/><i>(Ký và ghi rõ họ tên)</i><br/><br/><br/><b>ThS. Trần Gia Huy</b></div>
   </div>
 </body>
-</html>`,i=window.open("","_blank","width=960,height=800");i&&(i.document.open(),i.document.write(c),i.document.close())}export{x as d,u as o};
+</html>`,i=window.open("","_blank","width=960,height=800");i&&(i.document.open(),i.document.write(c),i.document.close())}export{u as d,x as o};

@@ -24,6 +24,7 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
   const { isAdmin, refreshStations, toast } = useSession();
   const devId = station.device_id ?? station.id;
   const stId = station.station_id ?? station.id;
+  const esp = isEsp32Station(station);
 
   const [form, setForm] = useState({
     air_temp_max: station.air_temp_max ?? 40,
@@ -146,17 +147,19 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
     <div className="grid xl:grid-cols-12 gap-5">
       <div className="xl:col-span-7 space-y-5">
         <form onSubmit={handleSave} className="tg-card p-5 space-y-4">
-          <h4 className="text-base font-bold text-white">Cài đặt Ngưỡng An toàn & Hiệu chuẩn Cảm biến</h4>
+          <h4 className="text-base font-bold text-white">
+            Cài đặt Ngưỡng An toàn & Hiệu chuẩn Cảm biến ({esp ? 'ESP32 · DHT11' : 'Pico 2 W · Đa cảm biến'})
+          </h4>
           <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-3.5">
             {numField('air_temp_max', 'Nhiệt độ KK tối đa (°C)')}
             {numField('air_hum_max', 'Độ ẩm KK tối đa (%)')}
-            {numField('tds_max', 'Ngưỡng nước TDS tối đa (ppm)', '10')}
-            {numField('probe_temp_min', 'Nước DS18 tối thiểu (°C)')}
-            {numField('probe_temp_max', 'Nước DS18 tối đa (°C)')}
+            {!esp && numField('tds_max', 'Ngưỡng nước TDS tối đa (ppm)', '10')}
+            {!esp && numField('probe_temp_min', 'Nước DS18 tối thiểu (°C)')}
+            {!esp && numField('probe_temp_max', 'Nước DS18 tối đa (°C)')}
             {numField('dew_margin', 'Biên đọng sương (°C)')}
             {numField('hysteresis', 'Độ trễ Hysteresis (°C)', '0.1')}
-            {numField('offset_air', 'Bù sai số SHT30 (°C)', '0.1')}
-            {numField('offset_probe', 'Bù sai số DS18 (°C)', '0.1')}
+            {numField('offset_air', esp ? 'Bù sai số DHT11 (°C)' : 'Bù sai số SHT30 (°C)', '0.1')}
+            {!esp && numField('offset_probe', 'Bù sai số DS18 (°C)', '0.1')}
             {numField('send_interval', 'Chu kỳ gửi dữ liệu (giây)', '1')}
             {numField('offline_after', 'Báo Offline sau (giây)', '5')}
           </div>
