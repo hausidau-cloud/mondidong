@@ -27,7 +27,7 @@ except ImportError:
 
 import config
 
-FW_VERSION = "esp32-dht11-ipgps-2.0"
+FW_VERSION = "esp32-dht11-ipgps-2.1"
 INGEST_URL = config.SERVER_URL.rstrip("/") + "/api/ingest"
 TIME_URL   = config.SERVER_URL.rstrip("/") + "/api/time"
 
@@ -136,7 +136,7 @@ def sync_time():
 # ==============================================================
 wlan = network.WLAN(network.STA_IF)
 
-def connect_wifi():
+def connect_wifi(allow_portal=False):
     global wlan
     try:
         if wlan.isconnected():
@@ -176,6 +176,8 @@ def connect_wifi():
     except Exception as e:
         print(">> Scan loi, fallback thu lan luot:", e)
 
+    print(">> Cac mang Wi-Fi nhin thay:", visible_ssids)
+
     candidates = []
     for ssid, pwd in config.WIFI_LIST:
         if not visible_ssids or ssid in visible_ssids:
@@ -193,7 +195,7 @@ def connect_wifi():
             except Exception:
                 pass
             wlan.connect(ssid, password)
-        except OSError as e:
+        except OSError:
             # Xu ly triet de loi Wifi Internal State Error tren chip ESP32
             print(">> Radio ESP32 can reset lai...")
             try:
@@ -224,11 +226,13 @@ def connect_wifi():
             state["connected_ssid"] = ssid
             print(">> KET NOI WI-FI THANH CONG: '{}'!".format(ssid))
             print(">> Dia chi IP ESP32:", wlan.ifconfig()[0])
+            resolve_auto_location()
             return True
 
     print(">> Khong ket noi duoc Wi-Fi nao trong danh sach.")
-    # KICH HOAT WEB CAPTIVE PORTAL DE CAU HINH WI-FI NHANH QUA DIEN THOAI
-    start_web_config_portal(timeout_sec=40)
+    if allow_portal:
+        # KICH HOAT WEB CAPTIVE PORTAL DE CAU HINH WI-FI NHANH QUA DIEN THOAI
+        start_web_config_portal(timeout_sec=40)
     return False
 
 # ==============================================================
@@ -459,6 +463,11 @@ def send_to_backend():
     if not wlan.isconnected():
         return False
 
+    try:
+        rssi_val = wlan.status("rssi")
+    except Exception:
+        rssi_val = -55
+
     payload_obj = {
         "device_code": config.DEVICE_CODE,
         "air_temp": state["temp"],
@@ -469,7 +478,7 @@ def send_to_backend():
         "light_raw": 0,
         "light_pct": 0,
         "relay_state": 1 if state["led"] else 0,
-        "rssi": -55,
+        "rssi": rssi_val,
         "fw": FW_VERSION,
         "lat": state["lat"],
         "lon": state["lon"],
@@ -488,6 +497,7 @@ def send_to_backend():
 
     r = None
     try:
+        gc.collect()
         r = requests.post(
             INGEST_URL,
             json=body,
@@ -495,43 +505,59 @@ def send_to_backend():
             timeout=5
         )
 
-        if r.status_code == 200:
-            resp = r.json()
-            if resp.get("ok"):
-                # Nhan lenh dieu khien LED tu App
-                server_mode = resp.get("mode", "AUTO")
-                server_relay = resp.get("relay")
-                state["mode"] = server_mode
-                state["status"] = resp.get("status", "OK")
-                state["interval"] = max(2, int(resp.get("interval", 2)))
+        if r.status_code == 401:
+            try:
+                srv = int(r.json().get("server_time", 0))
+                if srv > 0:
+                    global time_offset_ms
+                    time_offset_ms = srv - time.ticks_ms()
+            except Exception:
+                pass
+            print(">> [CLOUD] Dong ho lech, da dong bo lai gio server")
+            return False
 
-                if server_mode == "ON":
-                    set_led(True, "APP ON")
-                elif server_mode == "OFF":
-                    set_led(False)
-                elif server_mode == "AUTO":
-                    if server_relay is not None:
-                        set_led(server_relay == 1, resp.get("reason", "AUTO"))
-                    else:
-                        local_control()
-
-                ota_url = resp.get("ota_url")
-                if ota_url:
-                    perform_ota_update(ota_url)
-
-                print(">> [CLOUD] Gui thanh cong | Temp: {} C | Hum: {} % | LED: {}".format(
-                    state["temp"], state["hum"], "BAT" if state["led"] else "TAT"))
-                return True
-        else:
+        if r.status_code != 200:
             print(">> [CLOUD] HTTP Error:", r.status_code)
+            return False
+
+        resp = r.json()
+        if not resp.get("ok"):
+            print(">> [CLOUD] Backend tu choi:", resp.get("error"))
+            return False
+
+        # Nhan lenh dieu khien LED tu App
+        server_mode = resp.get("mode", "AUTO")
+        server_relay = resp.get("relay")
+        state["mode"] = server_mode
+        state["status"] = resp.get("status", "OK")
+        state["interval"] = max(2, int(resp.get("interval", 2)))
+
+        if server_mode == "ON":
+            set_led(True, "APP ON")
+        elif server_mode == "OFF":
+            set_led(False)
+        elif server_mode == "AUTO":
+            if server_relay is not None:
+                set_led(server_relay == 1, resp.get("reason", "AUTO"))
+            else:
+                local_control()
+
+        ota_url = resp.get("ota_url")
+        if ota_url:
+            perform_ota_update(ota_url)
+
+        print(">> [CLOUD] Gui thanh cong | Temp: {} C | Hum: {} % | LED: {} ({}) | RSSI: {}".format(
+            state["temp"], state["hum"], "BAT" if state["led"] else "TAT", state["mode"], rssi_val))
+        return True
 
     except Exception as e:
         print(">> [CLOUD] Loi truyen:", e)
+        return False
     finally:
         if r is not None:
             try: r.close()
             except Exception: pass
-    return False
+        gc.collect()
 
 # ==============================================================
 # 7.5 DIEU KHIEN REAL-TIME MQTT (< 0.2s) & CAP NHAT OTA WI-FI
@@ -640,7 +666,9 @@ class SimpleMqttCmd:
             return
         try:
             if time.ticks_diff(now, self.last_ping) > 25000:
+                self.sock.settimeout(1.5)
                 self.sock.sendall(b"\xc0\x00")
+                self.sock.setblocking(False)
                 self.last_ping = now
             data = self.sock.recv(512)
             if data is None:
@@ -659,8 +687,11 @@ class SimpleMqttCmd:
                     if (data[0] & 0x06) > 0: pstart += 2
                     payload_txt = data[pstart:].decode("utf-8", "ignore")
                     self._handle_cmd(payload_txt)
-        except OSError:
-            pass
+        except OSError as e:
+            err = e.args[0] if e.args else 0
+            # Chi bo qua EAGAIN(11) / ETIMEDOUT(110); cac loi mat ket noi khac phai dong socket tranh ro ri RAM
+            if err not in (11, 110):
+                self.close()
         except Exception:
             self.close()
 
@@ -689,42 +720,54 @@ mqtt_cmd = SimpleMqttCmd()
 # 8. VONG LAP CHINH
 # ==============================================================
 def main():
-    # 1. Ket noi vao Wi-Fi
-    connect_wifi()
-    sync_time()
-
-    # 2. Tu dong dinh vi ngay khi ket noi mang
+    # 1. Ket noi vao Wi-Fi (giong Pico 2 W; neu khoi dong khong noi duoc moi mo SoftAP)
+    connect_wifi(allow_portal=True)
     if wlan.isconnected():
-        resolve_auto_location()
+        sync_time()
 
     last_send = 0
+    last_read = 0
     fail_count = 0
+    wifi_fail_count = 0
+    last_wifi_retry = time.ticks_ms()
+    last_sync = time.ticks_ms()
     last_gps_update = time.ticks_ms()
 
     while True:
         try:
+            now = time.ticks_ms()
+
             # 0. Kiem tra lenh MQTT Real-time (< 0.2s)
             mqtt_cmd.poll()
 
-            # 1. Kiem tra Wi-Fi neu bi rot mang hoac chuyen sang Wi-Fi khac
-            if not wlan.isconnected():
+            # 1. Tu dong thu lai ket noi Wi-Fi moi 10s neu mat mang (giong Pico 2 W)
+            if not wlan.isconnected() and time.ticks_diff(now, last_wifi_retry) > 10000:
+                last_wifi_retry = now
+                mqtt_cmd.close()
                 print(">> Mat Wi-Fi, dang ket noi lai...")
-                connect_wifi()
-                if wlan.isconnected():
-                    resolve_auto_location()
+                wifi_fail_count += 1
+                if connect_wifi(allow_portal=(wifi_fail_count >= 3)):
+                    wifi_fail_count = 0
+                    sync_time()
 
-            # 2. Dinh ky cap nhat lai vi tri moi 30 phut
-            now = time.ticks_ms()
-            if state["lat"] is None or time.ticks_diff(now, last_gps_update) >= 1800000:
+            # 2. Dong bo lai gio server moi 30 phut
+            if wlan.isconnected() and time.ticks_diff(now, last_sync) > 1800000:
+                last_sync = now
+                sync_time()
+
+            # 2.1 Dinh ky cap nhat lai vi tri moi 30 phut
+            if wlan.isconnected() and (state["lat"] is None or time.ticks_diff(now, last_gps_update) >= 1800000):
                 last_gps_update = now
-                if wlan.isconnected():
-                    resolve_auto_location()
+                resolve_auto_location()
 
-            # 3. Doc cam bien DHT11
-            t, h = read_dht()
-            state["temp"] = t
-            state["hum"] = h
-            state["dew"] = dew_point(t, h)
+            # 3. Doc cam bien DHT11 (moi 1s, DHT11 khong nen doc nhanh hon 1Hz)
+            if time.ticks_diff(now, last_read) >= 1000:
+                last_read = now
+                t, h = read_dht()
+                if t is not None:
+                    state["temp"] = t
+                    state["hum"] = h
+                    state["dew"] = dew_point(t, h)
 
             # 4. Kiem tra chu ky va gui len Cloud
             interval_ms = state["interval"] * 1000
@@ -741,11 +784,22 @@ def main():
                         local_control()
 
             gc.collect()
-            time.sleep_ms(200)
+            time.sleep_ms(100)
 
+        except KeyboardInterrupt:
+            raise
         except Exception as e:
-            print(">> Loi vong lap:", e)
-            time.sleep(1)
+            print(">> [RECOVER] Loi vong lap chinh (tu phuc hoi):", e)
+            gc.collect()
+            time.sleep_ms(500)
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        set_led(False)
+        print("\n>> Dung chuong trinh boi nguoi dung.")
+    except Exception as e:
+        print(">> [FATAL] Loi nghiem trong, tu khoi dong lai sau 3s:", e)
+        time.sleep(3)
+        machine.reset()
