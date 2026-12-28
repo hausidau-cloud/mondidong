@@ -116,7 +116,8 @@ def sync_time():
         return False
     r = None
     try:
-        r = requests.get(TIME_URL, timeout=4)
+        gc.collect()
+        r = requests.get(TIME_URL, timeout=12)
         if r.status_code == 200:
             srv = int(r.json().get("now", 0))
             if srv > 0:
@@ -436,7 +437,7 @@ def send_to_backend():
             INGEST_URL,
             json=body,
             headers={"Content-Type": "application/json"},
-            timeout=5
+            timeout=15
         )
 
         if r.status_code == 401:
