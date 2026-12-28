@@ -4,7 +4,6 @@
 
 # 1. DANH SACH WI-FI (Tu dong quet va ket noi mang san co)
 WIFI_LIST = [
-    ("VIETTEL_AP_054048", "1234567890a"),
     ("HHN", "1234567890"),
 ]
 
