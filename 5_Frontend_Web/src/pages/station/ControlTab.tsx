@@ -6,6 +6,7 @@ import {
   Fan,
   Lightbulb,
   Monitor,
+  Pencil,
   Play,
   Plus,
   Power,
@@ -15,6 +16,7 @@ import {
   Sun,
   Trash2,
   Waves,
+  X,
   Zap,
 } from 'lucide-react';
 import { api } from '../../lib/api';
@@ -119,8 +121,21 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
   const [rNotify, setRNotify] = useState(true);
   const [rRunOnce, setRRunOnce] = useState(false);
 
+  // CRUD Cơ cấu Chấp hành (Thêm / Sửa / Xóa)
+  const [showActForm, setShowActForm] = useState(false);
+  const [editingActId, setEditingActId] = useState<string | null>(null);
+  const [actName, setActName] = useState('');
+  const [actType, setActType] = useState<'MISTING' | 'FAN' | 'LIGHT' | 'PUMP' | 'SIREN'>('MISTING');
+  const [actMode, setActMode] = useState<'AUTO' | 'MANUAL'>('AUTO');
+  const [actDesc, setActDesc] = useState('');
+
   const availableConditions = esp ? CONDITION_OPTIONS.filter((c) => !c.picoOnly) : CONDITION_OPTIONS;
-  const availableTargets = esp ? ESP_TARGET_OPTIONS : PICO_TARGET_OPTIONS;
+  const availableTargets = esp
+    ? ESP_TARGET_OPTIONS
+    : [
+        ...actuators.map((a) => ({ id: a.id, name: a.name })),
+        ...PICO_TARGET_OPTIONS.filter((p) => !actuators.some((a) => a.id === p.id)),
+      ];
   const availableTemplates = esp ? QUICK_RULE_TEMPLATES.filter((t) => !t.picoOnly) : QUICK_RULE_TEMPLATES;
 
   const loadAll = useCallback(async () => {
@@ -172,6 +187,60 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
   const handleOled = async (e: React.FormEvent) => {
     e.preventDefault();
     await sendOledMessage(oledText);
+  };
+
+  const openAddActuator = () => {
+    setEditingActId(null);
+    setActName('');
+    setActType('MISTING');
+    setActMode('AUTO');
+    setActDesc('');
+    setShowActForm(true);
+  };
+
+  const openEditActuator = (act: StationActuator) => {
+    setEditingActId(act.id);
+    setActName(act.name);
+    const t = (act.type || 'MISTING').toUpperCase();
+    setActType(t === 'FAN' || t === 'LIGHT' || t === 'PUMP' || t === 'SIREN' ? t : 'MISTING');
+    setActMode(act.mode === 'MANUAL' ? 'MANUAL' : 'AUTO');
+    setActDesc(act.description || '');
+    setShowActForm(true);
+  };
+
+  const handleSaveActuatorConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!actName.trim()) {
+      toast('Vui lòng nhập tên cơ cấu chấp hành', 'error');
+      return;
+    }
+    try {
+      const res = await api.saveActuatorConfig({
+        station_id: stId,
+        id: editingActId || undefined,
+        name: actName.trim(),
+        type: actType,
+        mode: actMode,
+        description: actDesc.trim(),
+      });
+      toast(res.message || 'Đã lưu thiết bị chấp hành!', 'success');
+      setShowActForm(false);
+      setEditingActId(null);
+      await loadAll();
+    } catch (err: any) {
+      toast(err?.message || 'Không lưu được thiết bị chấp hành', 'error');
+    }
+  };
+
+  const handleDeleteActuator = async (act: StationActuator) => {
+    if (!confirm(`Xóa thiết bị "${act.name}" khỏi trạm này?`)) return;
+    try {
+      await api.deleteActuator(stId, act.id);
+      toast(`Đã xóa "${act.name}"!`, 'info');
+      await loadAll();
+    } catch (err: any) {
+      toast(err?.message || 'Không xóa được thiết bị', 'error');
+    }
   };
 
   const handleActuatorToggle = async (act: StationActuator) => {
@@ -541,19 +610,115 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
         )}
       </div>
 
-      {/* Row 2: 5 External Actuators (Pico 2 W only) */}
+      {/* Row 2: Customizable External Actuators (CRUD: Thêm / Sửa / Xóa + Tự động / Chỉnh tay) */}
       {!esp && (
       <div className="tg-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div>
-            <h4 className="text-base font-bold text-white">Cơ cấu Chấp hành Ngoại vi ({actuators.filter((a) => a.state).length}/{actuators.length} đang bật)</h4>
+            <h4 className="text-base font-bold text-white">
+              Cơ cấu Chấp hành Ngoại vi ({actuators.filter((a) => a.state).length}/{actuators.length} đang bật)
+            </h4>
             <p className="text-xs text-slate-400">
-              Đồng bộ hai chiều tức thời với App Flutter và bộ máy điều khiển khép kín 4 bước trên Cloud.
+              Tùy biến Thêm / Sửa / Xóa thiết bị thực tế gắn trên mạch · Chuyển linh hoạt giữa Tự động (AUTO) và Chỉnh tay (MANUAL).
             </p>
           </div>
+          <button
+            type="button"
+            onClick={openAddActuator}
+            className="px-3.5 py-2 rounded-xl bg-sky-500 text-[#04131D] text-xs font-bold flex items-center gap-1.5 hover:bg-sky-400 transition cursor-pointer"
+          >
+            <Plus className="w-4 h-4" /> Thêm thiết bị chấp hành
+          </button>
         </div>
 
-        <div className="grid sm:grid-cols-2 xl:grid-cols-3 gap-4">
+        {/* Inline Add / Edit Actuator Form */}
+        {showActForm && (
+          <form
+            onSubmit={handleSaveActuatorConfig}
+            className="mb-4 p-4 rounded-2xl bg-[#0D141E] border border-sky-400/35 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div className="text-sm font-bold text-sky-300">
+                {editingActId ? 'Chỉnh sửa Cơ cấu Chấp hành' : 'Thêm Cơ cấu Chấp hành mới'}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowActForm(false)}
+                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Tên thiết bị *</label>
+                <input
+                  className="tg-input w-full text-sm"
+                  placeholder="VD: Hệ thống Phun sương 5V"
+                  value={actName}
+                  onChange={(e) => setActName(e.target.value)}
+                  required
+                />
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Loại cơ cấu</label>
+                <select
+                  className="tg-input w-full text-sm"
+                  value={actType}
+                  onChange={(e) => setActType(e.target.value as any)}
+                >
+                  <option value="MISTING">Phun sương / Rơ-le 5V</option>
+                  <option value="FAN">Quạt thông gió đối lưu</option>
+                  <option value="LIGHT">Đèn sưởi / chiếu sáng</option>
+                  <option value="PUMP">Máy bơm nước / lọc</option>
+                  <option value="SIREN">Còi hú / đèn báo động</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Chế độ điều khiển</label>
+                <select
+                  className="tg-input w-full text-sm"
+                  value={actMode}
+                  onChange={(e) => setActMode(e.target.value as 'AUTO' | 'MANUAL')}
+                >
+                  <option value="AUTO">Tự động (AUTO)</option>
+                  <option value="MANUAL">Chỉnh tay (MANUAL)</option>
+                </select>
+              </div>
+              <div>
+                <label className="text-xs text-slate-400 block mb-1">Mô tả ngắn</label>
+                <input
+                  className="tg-input w-full text-sm"
+                  placeholder="VD: Nối chân GP13 Pico 2 W..."
+                  value={actDesc}
+                  onChange={(e) => setActDesc(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowActForm(false)}
+                className="px-3.5 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold hover:text-white cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="submit"
+                className="px-4 py-2 rounded-xl bg-emerald-500 text-[#04131D] text-xs font-bold hover:bg-emerald-400 cursor-pointer"
+              >
+                {editingActId ? 'Lưu thay đổi' : 'Thêm thiết bị'}
+              </button>
+            </div>
+          </form>
+        )}
+
+        {actuators.length === 0 ? (
+          <div className="p-8 rounded-2xl border border-dashed border-slate-700 text-center text-xs text-slate-400">
+            Chưa có cơ cấu chấp hành nào. Bấm <strong>+ Thêm thiết bị chấp hành</strong> ở trên để cấu hình thiết bị đầu tiên cho trạm.
+          </div>
+        ) : (
+        <div className={`grid gap-4 ${actuators.length === 1 ? 'grid-cols-1 max-w-xl' : 'sm:grid-cols-2 xl:grid-cols-3'}`}>
           {actuators.map((act) => {
             const Icon = actIcon(act.type);
             return (
@@ -564,32 +729,50 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
                 }`}
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
                     <div
-                      className={`w-10 h-10 rounded-xl flex items-center justify-center ${
+                      className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
                         act.state ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'
                       }`}
                     >
                       <Icon className="w-5 h-5" />
                     </div>
-                    <div>
-                      <div className="text-sm font-bold text-white">{act.name}</div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-white truncate">{act.name}</div>
                       <div className="text-[11px] text-slate-400">
-                        {act.mode === 'AUTO' ? 'Tự động' : 'Chỉnh tay'} · Cấp {act.level}
+                        {act.mode === 'AUTO' ? 'Tự động (AUTO)' : 'Chỉnh tay (MANUAL)'} · Cấp {act.level}
                       </div>
                     </div>
                   </div>
 
-                  <button
-                    onClick={() => handleActuatorToggle(act)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
-                      act.state
-                        ? 'bg-emerald-500 text-[#04131D] hover:bg-emerald-400'
-                        : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
-                    }`}
-                  >
-                    {act.state ? 'ĐANG BẬT' : 'ĐANG TẮT'}
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => openEditActuator(act)}
+                      title="Sửa tên / loại / chế độ"
+                      className="p-1.5 rounded-lg bg-slate-800/80 text-slate-300 hover:text-amber-300 hover:bg-amber-500/15 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteActuator(act)}
+                      title="Xóa thiết bị này"
+                      className="p-1.5 rounded-lg bg-slate-800/80 text-slate-300 hover:text-rose-400 hover:bg-rose-500/15 cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      onClick={() => handleActuatorToggle(act)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        act.state
+                          ? 'bg-emerald-500 text-[#04131D] hover:bg-emerald-400'
+                          : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+                      }`}
+                    >
+                      {act.state ? 'ĐANG BẬT' : 'ĐANG TẮT'}
+                    </button>
+                  </div>
                 </div>
 
                 <p className="text-xs text-slate-400 mt-2.5 line-clamp-2">{act.description}</p>
@@ -600,11 +783,11 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
                       <button
                         key={m}
                         onClick={() => handleActuatorMode(act, m)}
-                        className={`px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
-                          act.mode === m ? 'bg-sky-500/20 text-sky-300' : 'text-slate-500 hover:text-slate-300'
+                        className={`px-2.5 py-1 rounded-md text-[10px] font-bold cursor-pointer ${
+                          act.mode === m ? 'bg-sky-500/20 text-sky-300 border border-sky-400/35' : 'text-slate-500 hover:text-slate-300'
                         }`}
                       >
-                        {m === 'AUTO' ? 'TỰ ĐỘNG' : 'TAY'}
+                        {m === 'AUTO' ? 'TỰ ĐỘNG' : 'CHỈNH TAY'}
                       </button>
                     ))}
                     <span className="text-slate-700 mx-0.5">|</span>
@@ -638,6 +821,7 @@ export const ControlTab: React.FC<Props> = ({ station }) => {
             );
           })}
         </div>
+        )}
       </div>
       )}
 

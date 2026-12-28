@@ -413,6 +413,21 @@ class ThermoGuardApi {
     return this.post<{ ok: boolean; actuator?: StationActuator }>('control/actuator', params);
   }
 
+  async saveActuatorConfig(params: {
+    station_id: number;
+    id?: string;
+    name: string;
+    type: string;
+    mode: 'AUTO' | 'MANUAL';
+    description: string;
+  }) {
+    return this.post<{ ok: boolean; actuator?: StationActuator; message?: string }>('control/actuator/save', params);
+  }
+
+  async deleteActuator(stationId: number, actuatorId: string) {
+    return this.delete<{ ok: boolean; message?: string }>(`control/actuator/${stationId}/${encodeURIComponent(actuatorId)}`);
+  }
+
   async testActuator(stationId: number, actuatorId: string, durationSeconds = 5) {
     return this.post('control/actuator/test', {
       station_id: stationId,

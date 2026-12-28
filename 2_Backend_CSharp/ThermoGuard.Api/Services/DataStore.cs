@@ -1819,13 +1819,17 @@ public class DataStore
         return true;
     }
 
+    private readonly HashSet<int> _customizedActuatorStations = new();
+
     public List<StationActuator> GetStationActuators(int stationId)
     {
         lock (StationActuators)
         {
-            if (!StationActuators.TryGetValue(stationId, out var list) || list == null || list.Count == 0)
+            if (!StationActuators.TryGetValue(stationId, out var list) || list == null)
             {
-                list = CreateDefaultActuators(stationId);
+                list = _customizedActuatorStations.Contains(stationId)
+                    ? new List<StationActuator>()
+                    : CreateDefaultActuators(stationId);
                 StationActuators[stationId] = list;
             }
             return list.ToList();
@@ -1840,73 +1844,106 @@ public class DataStore
             new()
             {
                 Id = "misting",
-                Name = "Hệ thống Phun sương Vi khí hậu",
+                Name = "Hệ thống Phun sương / Rơ-le 5V (GP13)",
                 Type = "MISTING",
                 State = false,
                 Mode = "AUTO",
                 Level = 1,
                 Icon = "water_drop",
-                Description = "Bơm cao áp phun sương siêu mịn làm mát & tạo ẩm khi thời tiết hanh khô (Độ ẩm < 60%)",
-                UpdatedAt = now
-            },
-            new()
-            {
-                Id = "fan",
-                Name = "Quạt Thông gió Đối lưu Khí",
-                Type = "FAN",
-                State = false,
-                Mode = "AUTO",
-                Level = 2,
-                Icon = "air",
-                Description = "Quạt hút nhiệt xả khí nóng và đối lưu khí tươi, đẩy ẩm chống va chạm điểm sương",
-                UpdatedAt = now
-            },
-            new()
-            {
-                Id = "light",
-                Name = "Đèn Sưởi Bức xạ & Quang hợp",
-                Type = "LIGHT",
-                State = false,
-                Mode = "AUTO",
-                Level = 2,
-                Icon = "lightbulb",
-                Description = "Đèn nhiệt hồng ngoại sấy khô chống ngưng tụ ẩm và bổ sung quang phổ khi trời tối",
-                UpdatedAt = now
-            },
-            new()
-            {
-                Id = "pump",
-                Name = "Bơm Nước Tưới Nhỏ giọt & Tuần hoàn",
-                Type = "PUMP",
-                State = false,
-                Mode = "MANUAL",
-                Level = 1,
-                Icon = "opacity",
-                Description = "Van điện từ & máy bơm cấp nước tưới tự động hoặc tuần hoàn nước dinh dưỡng",
-                UpdatedAt = now
-            },
-            new()
-            {
-                Id = "siren",
-                Name = "Còi Hú Báo động & Đèn Chớp Khẩn cấp",
-                Type = "SIREN",
-                State = false,
-                Mode = "AUTO",
-                Level = 1,
-                Icon = "emergency",
-                Description = "Còi hú 105dB kết hợp đèn chớp strobe cảnh báo sự cố vi khí hậu tại hiện trường (DANGER)",
+                Description = "Kết nối trực tiếp Rơ-le 5V chân GP13 trên Pico 2 W — tự động bật khi vượt ngưỡng hoặc điều khiển chỉnh tay tức thì qua MQTT (< 0.2s)",
                 UpdatedAt = now
             }
         };
+    }
+
+    public StationActuator SaveActuatorConfig(int stationId, string? actuatorId, string name, string type, string mode, string description)
+    {
+        lock (StationActuators)
+        {
+            if (!StationActuators.TryGetValue(stationId, out var list) || list == null)
+            {
+                list = _customizedActuatorStations.Contains(stationId)
+                    ? new List<StationActuator>()
+                    : CreateDefaultActuators(stationId);
+                StationActuators[stationId] = list;
+            }
+
+            _customizedActuatorStations.Add(stationId);
+
+            var cleanType = string.IsNullOrWhiteSpace(type) ? "MISTING" : type.Trim().ToUpperInvariant();
+            var cleanMode = string.Equals(mode, "MANUAL", StringComparison.OrdinalIgnoreCase) ? "MANUAL" : "AUTO";
+            var cleanName = string.IsNullOrWhiteSpace(name) ? "Thiết bị chấp hành mới" : name.Trim();
+            var cleanDesc = string.IsNullOrWhiteSpace(description)
+                ? "Thiết bị chấp hành điều khiển tự động / chỉnh tay qua MQTT"
+                : description.Trim();
+            var icon = cleanType switch
+            {
+                "FAN" => "air",
+                "LIGHT" => "lightbulb",
+                "PUMP" => "opacity",
+                "SIREN" => "emergency",
+                _ => "water_drop"
+            };
+
+            StationActuator? item = null;
+            if (!string.IsNullOrWhiteSpace(actuatorId))
+            {
+                item = list.FirstOrDefault(a => a.Id.Equals(actuatorId.Trim(), StringComparison.OrdinalIgnoreCase));
+            }
+
+            if (item != null)
+            {
+                item.Name = cleanName;
+                item.Type = cleanType;
+                item.Mode = cleanMode;
+                item.Icon = icon;
+                item.Description = cleanDesc;
+                item.UpdatedAt = TimeHelper.VnNowStr;
+            }
+            else
+            {
+                var newId = !string.IsNullOrWhiteSpace(actuatorId)
+                    ? actuatorId.Trim().ToLowerInvariant()
+                    : $"{cleanType.ToLowerInvariant()}_{DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() % 100000}";
+                item = new StationActuator
+                {
+                    Id = newId,
+                    Name = cleanName,
+                    Type = cleanType,
+                    State = false,
+                    Mode = cleanMode,
+                    Level = 1,
+                    Icon = icon,
+                    Description = cleanDesc,
+                    UpdatedAt = TimeHelper.VnNowStr
+                };
+                list.Add(item);
+            }
+
+            return item;
+        }
+    }
+
+    public bool DeleteActuator(int stationId, string actuatorId)
+    {
+        lock (StationActuators)
+        {
+            if (!StationActuators.TryGetValue(stationId, out var list) || list == null) return false;
+            _customizedActuatorStations.Add(stationId);
+            var removed = list.RemoveAll(a => a.Id.Equals(actuatorId, StringComparison.OrdinalIgnoreCase));
+            return removed > 0;
+        }
     }
 
     public StationActuator? UpdateActuator(int stationId, string actuatorId, bool? state, string? mode, int? level, string? operatorName)
     {
         lock (StationActuators)
         {
-            if (!StationActuators.TryGetValue(stationId, out var list) || list == null || list.Count == 0)
+            if (!StationActuators.TryGetValue(stationId, out var list) || list == null)
             {
-                list = CreateDefaultActuators(stationId);
+                list = _customizedActuatorStations.Contains(stationId)
+                    ? new List<StationActuator>()
+                    : CreateDefaultActuators(stationId);
                 StationActuators[stationId] = list;
             }
 
@@ -1918,7 +1955,7 @@ public class DataStore
             if (level.HasValue && level.Value >= 0 && level.Value <= 100) item.Level = level.Value;
             item.UpdatedAt = TimeHelper.VnNowStr;
 
-            // Đồng bộ sang Rơ-le phần cứng để mạch Pico / ESP32 đóng ngắt thực tế
+            // Đồng bộ trực tiếp sang Rơ-le phần cứng GP13 / GPIO 2 để mạch Pico / ESP32 đóng ngắt thực tế
             var dev = Devices.FirstOrDefault(d => d.StationId == stationId || d.Id == stationId);
             if (dev != null)
             {
@@ -1935,11 +1972,14 @@ public class DataStore
                     dev.RelayMode = "ON";
                     dev.RelayState = 1;
                 }
-                else if (actuatorId.Equals("misting", StringComparison.OrdinalIgnoreCase) ||
-                         actuatorId.Equals("pump", StringComparison.OrdinalIgnoreCase))
+                else
                 {
-                    dev.RelayMode = "OFF";
-                    dev.RelayState = 0;
+                    bool anyOtherOn = list.Any(a => a.Id != item.Id && a.State);
+                    if (!anyOtherOn)
+                    {
+                        dev.RelayMode = "OFF";
+                        dev.RelayState = 0;
+                    }
                 }
             }
 

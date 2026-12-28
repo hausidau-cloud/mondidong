@@ -319,6 +319,47 @@ public class ControlController : ControllerBase
     }
 
     /// <summary>
+    /// POST /api/control/actuator/save: Thêm mới hoặc Sửa cấu hình cơ cấu chấp hành (Tên, Loại, Tự động/Chỉnh tay, Mô tả)
+    /// </summary>
+    [HttpPost("actuator/save")]
+    public IActionResult SaveActuatorConfig([FromBody] JsonObject? body)
+    {
+        var stId = ReadInt(body?["station_id"]) ?? 1;
+        var actId = body?["id"]?.ToString()?.Trim();
+        var name = body?["name"]?.ToString()?.Trim() ?? "";
+        var type = body?["type"]?.ToString()?.Trim() ?? "MISTING";
+        var mode = body?["mode"]?.ToString()?.Trim() ?? "AUTO";
+        var description = body?["description"]?.ToString()?.Trim() ?? "";
+
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return BadRequest(new { ok = false, error = "Vui lòng nhập tên thiết bị chấp hành" });
+        }
+
+        var saved = _store.SaveActuatorConfig(stId, actId, name, type, mode, description);
+        return Ok(new
+        {
+            ok = true,
+            message = $"Đã lưu thiết bị chấp hành '{saved.Name}'!",
+            actuator = saved
+        });
+    }
+
+    /// <summary>
+    /// DELETE /api/control/actuator/{stationId}/{actuatorId}: Xóa một cơ cấu chấp hành khỏi trạm
+    /// </summary>
+    [HttpDelete("actuator/{stationId}/{actuatorId}")]
+    public IActionResult DeleteActuator(int stationId, string actuatorId)
+    {
+        var ok = _store.DeleteActuator(stationId, actuatorId);
+        return Ok(new
+        {
+            ok,
+            message = ok ? "Đã xóa thiết bị chấp hành!" : "Không tìm thấy thiết bị chấp hành cần xóa"
+        });
+    }
+
+    /// <summary>
     /// POST /api/control/actuator/test: Kích hoạt test tức thì thiết bị ngoại vi trong N giây (Ví dụ: Test còi hú, Phun sương test)
     /// </summary>
     [HttpPost("actuator/test")]
