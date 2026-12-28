@@ -136,6 +136,7 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
   final _threshCtrl = TextEditingController(text: '35.0');
 
   bool _busy = false;
+  bool _actuatorsLoaded = false;
   List<RelaySchedule> _schedules = [];
   List<StationActuator> _actuators = [];
   List<AutomationRule> _automations = [];
@@ -183,28 +184,38 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
   }
 
   List<StationActuator> get _displayActuators {
-    if (_actuators.isNotEmpty) return _actuators;
+    if (_actuatorsLoaded || _actuators.isNotEmpty) return _actuators;
     return [
-      StationActuator(id: 'misting', name: 'Phun sương', type: 'MISTING', state: false, mode: 'AUTO', level: 1, icon: 'water_drop', description: 'Làm mát & tăng ẩm', updatedAt: ''),
-      StationActuator(id: 'fan', name: 'Quạt thông gió', type: 'FAN', state: false, mode: 'AUTO', level: 2, icon: 'air', description: 'Hút nóng & đẩy ẩm', updatedAt: ''),
-      StationActuator(id: 'pump', name: 'Máy bơm nước', type: 'PUMP', state: false, mode: 'MANUAL', level: 1, icon: 'opacity', description: 'Tưới & lọc tuần hoàn', updatedAt: ''),
-      StationActuator(id: 'light', name: 'Đèn sưởi / sáng', type: 'LIGHT', state: false, mode: 'AUTO', level: 2, icon: 'lightbulb', description: 'Sấy ẩm & chiếu sáng', updatedAt: ''),
-      StationActuator(id: 'siren', name: 'Còi báo động', type: 'SIREN', state: false, mode: 'AUTO', level: 1, icon: 'emergency', description: 'Báo động khẩn cấp', updatedAt: ''),
+      StationActuator(
+        id: 'misting',
+        name: 'Hệ thống Phun sương / Rơ-le 5V (GP13)',
+        type: 'MISTING',
+        state: false,
+        mode: 'AUTO',
+        level: 1,
+        icon: 'water_drop',
+        description: 'Nối trực tiếp Rơ-le 5V chân GP13 — tự động hoặc chỉnh tay qua MQTT',
+        updatedAt: '',
+      ),
     ];
   }
 
-  String _shortActuatorName(String id, Station s) => switch (id) {
-        'misting' => 'Phun sương',
-        'fan' => 'Quạt thông gió',
-        'pump' => 'Máy bơm nước',
-        'light' => 'Đèn sưởi / sáng',
-        'siren' => 'Còi báo động',
-        'relay' => s.isEsp32 ? 'Đèn LED cảnh báo' : 'Rơ-le nguồn',
-        'none' => 'Chỉ thông báo',
-        _ => id,
-      };
+  String _shortActuatorName(String id, Station s) {
+    final found = _actuators.where((a) => a.id == id).firstOrNull;
+    if (found != null && found.name.isNotEmpty) return found.name;
+    return switch (id) {
+      'misting' => 'Phun sương',
+      'fan' => 'Quạt thông gió',
+      'pump' => 'Máy bơm nước',
+      'light' => 'Đèn sưởi / sáng',
+      'siren' => 'Còi báo động',
+      'relay' => s.isEsp32 ? 'Đèn LED cảnh báo' : 'Rơ-le nguồn',
+      'none' => 'Chỉ thông báo',
+      _ => id,
+    };
+  }
 
-  Color _actuatorColor(String id) => switch (id) {
+  Color _actuatorColor(String idOrType) => switch (idOrType.toLowerCase()) {
         'misting' => const Color(0xFF38BDF8),
         'fan' => const Color(0xFF34D399),
         'light' => const Color(0xFFFBBF24),
@@ -214,7 +225,7 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
         _ => AppColors.accent,
       };
 
-  IconData _actuatorIcon(String id) => switch (id) {
+  IconData _actuatorIcon(String idOrType) => switch (idOrType.toLowerCase()) {
         'misting' => Icons.water_drop_rounded,
         'fan' => Icons.air_rounded,
         'light' => Icons.lightbulb_rounded,
@@ -253,7 +264,12 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
   Future<void> _loadActuators() async {
     try {
       final list = await Session.I.stationActuators(widget.station.id);
-      if (mounted && list.isNotEmpty) setState(() => _actuators = list);
+      if (mounted) {
+        setState(() {
+          _actuators = list;
+          _actuatorsLoaded = true;
+        });
+      }
     } catch (_) {}
   }
 
@@ -321,7 +337,7 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
         mode: 'MANUAL',
       );
       if (mounted && updated != null) {
-        toast(context, 'Đã ${newState ? "BẬT" : "TẮT"} ${_shortActuatorName(act.id, widget.station)}');
+        toast(context, 'Đã ${newState ? "BẬT" : "TẮT"} ${act.name}');
         await Future.wait([_loadActuators(), widget.onChanged()]);
       }
     } catch (e) {
@@ -330,6 +346,160 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
         _loadActuators();
       }
     }
+  }
+
+  Future<void> _setActuatorMode(StationActuator act, String mode) async {
+    HapticFeedback.selectionClick();
+    try {
+      final updated = await Session.I.updateActuator(
+        stationId: widget.station.id,
+        actuatorId: act.id,
+        mode: mode,
+      );
+      if (mounted && updated != null) {
+        toast(context, '${act.name}: chuyển sang ${mode == "AUTO" ? "Tự động (AUTO)" : "Chỉnh tay (MANUAL)"}');
+        await Future.wait([_loadActuators(), widget.onChanged()]);
+      }
+    } catch (e) {
+      if (mounted) toast(context, 'Lỗi đổi chế độ: $e', error: true);
+    }
+  }
+
+  Future<void> _deleteActuator(StationActuator act) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: AppColors.surface,
+        title: const Text('Xóa thiết bị chấp hành?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+        content: Text('Bạn có chắc muốn xóa "${act.name}" khỏi trạm này không? (Đồng bộ ngay với Web & Cloud)'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Xóa'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    try {
+      await Session.I.deleteActuator(widget.station.id, act.id);
+      if (mounted) {
+        toast(context, 'Đã xóa "${act.name}"');
+        await _loadActuators();
+      }
+    } catch (e) {
+      if (mounted) toast(context, 'Lỗi xóa: $e', error: true);
+    }
+  }
+
+  Future<void> _showActuatorEditorDialog({StationActuator? existing}) async {
+    final nameCtrl = TextEditingController(text: existing?.name ?? '');
+    final descCtrl = TextEditingController(text: existing?.description ?? '');
+    String selType = (existing?.type ?? 'MISTING').toUpperCase();
+    if (!const {'MISTING', 'FAN', 'LIGHT', 'PUMP', 'SIREN'}.contains(selType)) {
+      selType = 'MISTING';
+    }
+    String selMode = (existing?.mode ?? 'AUTO').toUpperCase() == 'MANUAL' ? 'MANUAL' : 'AUTO';
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDlg) => AlertDialog(
+          backgroundColor: AppColors.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: AppColors.border),
+          ),
+          title: Text(
+            existing != null ? 'Sửa Cơ cấu Chấp hành' : 'Thêm Cơ cấu Chấp hành',
+            style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Tên thiết bị *',
+                    hintText: 'VD: Hệ thống Phun sương 5V',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: selType,
+                  dropdownColor: AppColors.surface2,
+                  decoration: const InputDecoration(labelText: 'Loại thiết bị', isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: 'MISTING', child: Text('Phun sương / Rơ-le 5V')),
+                    DropdownMenuItem(value: 'FAN', child: Text('Quạt thông gió đối lưu')),
+                    DropdownMenuItem(value: 'LIGHT', child: Text('Đèn sưởi / chiếu sáng')),
+                    DropdownMenuItem(value: 'PUMP', child: Text('Máy bơm nước / lọc')),
+                    DropdownMenuItem(value: 'SIREN', child: Text('Còi hú / đèn báo động')),
+                  ],
+                  onChanged: (v) => setDlg(() => selType = v ?? 'MISTING'),
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: selMode,
+                  dropdownColor: AppColors.surface2,
+                  decoration: const InputDecoration(labelText: 'Chế độ điều khiển', isDense: true),
+                  items: const [
+                    DropdownMenuItem(value: 'AUTO', child: Text('Tự động (AUTO)')),
+                    DropdownMenuItem(value: 'MANUAL', child: Text('Chỉnh tay (MANUAL)')),
+                  ],
+                  onChanged: (v) => setDlg(() => selMode = v ?? 'AUTO'),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: descCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Mô tả ngắn',
+                    hintText: 'VD: Nối chân GP13 Pico 2 W...',
+                    isDense: true,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Hủy')),
+            FilledButton(
+              onPressed: () {
+                if (nameCtrl.text.trim().isEmpty) return;
+                Navigator.pop(ctx, true);
+              },
+              child: Text(existing != null ? 'Lưu thay đổi' : 'Thêm thiết bị'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true && nameCtrl.text.trim().isNotEmpty) {
+      try {
+        await Session.I.saveActuatorConfig(
+          stationId: widget.station.id,
+          id: existing?.id,
+          name: nameCtrl.text.trim(),
+          type: selType,
+          mode: selMode,
+          description: descCtrl.text.trim(),
+        );
+        if (mounted) {
+          toast(context, 'Đã lưu thiết bị "${nameCtrl.text.trim()}" (đồng bộ Web & Cloud)!');
+          await _loadActuators();
+        }
+      } catch (e) {
+        if (mounted) toast(context, 'Lỗi lưu thiết bị: $e', error: true);
+      }
+    }
+    nameCtrl.dispose();
+    descCtrl.dispose();
   }
 
   void _selectCondition(String code, Station s) {
@@ -815,76 +985,151 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
             ),
           ),
 
-          // Lưới 2x2 công tắc 1 chạm + Khối Đèn tự động tăng/giảm theo độ tối trên Pico
+          // Danh sách Cơ cấu Chấp hành tùy biến (Thêm / Sửa / Xóa + Tự động / Chỉnh tay) đồng bộ Web & Cloud
           if (!isEsp) ...[
-            const SizedBox(height: 12),
-            LayoutBuilder(
-              builder: (ctx, c) {
-                final tileW = (c.maxWidth - 10) / 2;
-                final fourActs = actuators.where((a) => a.id != 'light').toList();
-                return Wrap(
-                  spacing: 10,
-                  runSpacing: 10,
-                  children: fourActs.map((act) {
-                    final color = _actuatorColor(act.id);
-                    final isOn = act.state;
-                    return InkWell(
-                      borderRadius: BorderRadius.circular(13),
-                      onTap: _busy ? null : () => _toggleActuator(act, !isOn),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        width: tileW,
-                        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
-                        decoration: BoxDecoration(
-                          color: isOn ? color.withValues(alpha: 0.14) : AppColors.surface2,
-                          borderRadius: BorderRadius.circular(13),
-                          border: Border.all(
-                            color: isOn ? color.withValues(alpha: 0.55) : AppColors.border,
-                            width: isOn ? 1.3 : 1.0,
-                          ),
-                        ),
-                        child: Row(
+            const SizedBox(height: 14),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  'Cơ cấu chấp hành (${actuators.where((a) => a.state).length}/${actuators.length} bật)',
+                  style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: AppColors.text2),
+                ),
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    foregroundColor: const Color(0xFF38BDF8),
+                  ),
+                  onPressed: () => _showActuatorEditorDialog(),
+                  icon: const Icon(Icons.add_rounded, size: 17),
+                  label: const Text('Thêm thiết bị', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                ),
+              ],
+            ),
+            if (actuators.isEmpty)
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: AppColors.surface2,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: const Text(
+                  'Chưa có cơ cấu chấp hành nào. Bấm "+ Thêm thiết bị" để cấu hình thiết bị đầu tiên cho trạm.',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+              )
+            else
+              Column(
+                children: actuators.map((act) {
+                  final color = _actuatorColor(act.type);
+                  final isOn = act.state;
+                  final isAuto = act.mode == 'AUTO';
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 10),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isOn ? color.withValues(alpha: 0.12) : AppColors.surface2,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                        color: isOn ? color.withValues(alpha: 0.55) : AppColors.border,
+                        width: isOn ? 1.3 : 1.0,
+                      ),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
                             Container(
-                              width: 34,
-                              height: 34,
+                              width: 38,
+                              height: 38,
                               decoration: BoxDecoration(
                                 color: isOn ? color.withValues(alpha: 0.24) : AppColors.surface3,
                                 borderRadius: BorderRadius.circular(10),
                               ),
-                              child: Icon(_actuatorIcon(act.id), size: 19, color: isOn ? color : AppColors.muted),
+                              child: Icon(_actuatorIcon(act.type), size: 20, color: isOn ? color : AppColors.muted),
                             ),
-                            const SizedBox(width: 9),
+                            const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    _shortActuatorName(act.id, s),
+                                    act.name,
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: AppColors.text),
+                                    style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: AppColors.text),
                                   ),
                                   Text(
-                                    isOn ? 'ĐANG BẬT' : 'Đang tắt',
+                                    '${isOn ? "ĐANG BẬT" : "Đang tắt"} · ${isAuto ? "Tự động (AUTO)" : "Chỉnh tay (MANUAL)"}',
                                     style: TextStyle(
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w700,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
                                       color: isOn ? color : AppColors.muted,
                                     ),
                                   ),
                                 ],
                               ),
                             ),
+                            Switch(
+                              value: isOn,
+                              activeThumbColor: color,
+                              onChanged: _busy ? null : (v) => _toggleActuator(act, v),
+                            ),
                           ],
                         ),
-                      ),
-                    );
-                  }).toList(),
-                );
-              },
-            ),
-            const SizedBox(height: 10),
+                        if (act.description.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            act.description,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            ChoiceChip(
+                              label: const Text('Tự động', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              selected: isAuto,
+                              visualDensity: VisualDensity.compact,
+                              showCheckmark: false,
+                              selectedColor: const Color(0xFF0284C7).withValues(alpha: 0.25),
+                              onSelected: (_) => _setActuatorMode(act, 'AUTO'),
+                            ),
+                            const SizedBox(width: 6),
+                            ChoiceChip(
+                              label: const Text('Chỉnh tay', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                              selected: !isAuto,
+                              visualDensity: VisualDensity.compact,
+                              showCheckmark: false,
+                              selectedColor: const Color(0xFFF59E0B).withValues(alpha: 0.22),
+                              onSelected: (_) => _setActuatorMode(act, 'MANUAL'),
+                            ),
+                            const Spacer(),
+                            IconButton(
+                              tooltip: 'Sửa thiết bị',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.edit_rounded, size: 18, color: Color(0xFFFBBF24)),
+                              onPressed: () => _showActuatorEditorDialog(existing: act),
+                            ),
+                            IconButton(
+                              tooltip: 'Xóa thiết bị',
+                              visualDensity: VisualDensity.compact,
+                              icon: const Icon(Icons.delete_outline_rounded, size: 18, color: AppColors.danger),
+                              onPressed: () => _deleteActuator(act),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  );
+                }).toList(),
+              ),
+            const SizedBox(height: 8),
             _buildAutoLampTile(s, actuators),
           ],
         ],
@@ -915,7 +1160,20 @@ class _ControlTabState extends State<ControlTab> with AutomaticKeepAliveClientMi
   }
 
   Widget _buildAutoLampTile(Station s, List<StationActuator> actuators) {
-    final lamp = actuators.firstWhere((a) => a.id == 'light', orElse: () => _displayActuators[3]);
+    final lamp = actuators.firstWhere(
+      (a) => a.id == 'light' || a.type.toUpperCase() == 'LIGHT',
+      orElse: () => StationActuator(
+        id: 'light',
+        name: 'Đèn Tự động (MKE-S02)',
+        type: 'LIGHT',
+        state: false,
+        mode: 'AUTO',
+        level: 2,
+        icon: 'lightbulb',
+        description: 'Tự tăng sáng khi trời tối',
+        updatedAt: '',
+      ),
+    );
     final isAuto = lamp.mode == 'AUTO';
     final darkPct = s.lightPct.clamp(0, 100);
     // Ở chế độ Tự động: trời càng tối (darkPct tăng) độ sáng đèn càng tăng; trời sáng (< 25%) đèn giảm về 0%

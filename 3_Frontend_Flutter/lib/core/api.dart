@@ -1115,6 +1115,35 @@ class Session extends ChangeNotifier {
     return null;
   }
 
+  /// Them moi hoac Sua cau hinh co cau chap hanh (Ten, Loai, Tu dong / Chinh tay, Mo ta)
+  Future<StationActuator?> saveActuatorConfig({
+    required int stationId,
+    String? id,
+    required String name,
+    required String type,
+    required String mode,
+    String description = '',
+  }) async {
+    final j = await post('control/actuator/save', {
+      'station_id': stationId,
+      if (id != null && id.isNotEmpty) 'id': id,
+      'name': name,
+      'type': type,
+      'mode': mode,
+      'description': description,
+    });
+    if (j['ok'] == true && j['actuator'] != null) {
+      return StationActuator.fromJson(j['actuator'] as Map<String, dynamic>);
+    }
+    return null;
+  }
+
+  /// Xoa mot co cau chap hanh khoi tram
+  Future<bool> deleteActuator(int stationId, String actuatorId) async {
+    final j = await delete('control/actuator/$stationId/${Uri.encodeComponent(actuatorId)}');
+    return j['ok'] == true;
+  }
+
   /// Kich hoat Test nhanh thiet bi chap hanh (Vi du: Test coi hu 5s)
   Future<bool> testActuator({
     required int stationId,
