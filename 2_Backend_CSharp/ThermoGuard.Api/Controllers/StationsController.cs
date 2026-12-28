@@ -414,11 +414,23 @@ public class StationsController : ControllerBase
             if (req.description != null) storeSt.Description = req.description.Trim();
         }
 
-        // Cập nhật ngưỡng của thiết bị được gán cho trạm này (nếu có)
+        // Cập nhật ngưỡng & địa chỉ đồng bộ xuống thiết bị được gán cho trạm này
         var linkedDev = _store.Devices.FirstOrDefault(d => d.StationId == id);
         if (linkedDev != null)
         {
             var dbDev = _db.Devices.Find(linkedDev.Id);
+            if (req.location != null)
+            {
+                linkedDev.Location = req.location.Trim();
+                if (dbDev != null) dbDev.Location = req.location.Trim();
+                var m = System.Text.RegularExpressions.Regex.Match(req.location, @"(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)");
+                if (m.Success &&
+                    double.TryParse(m.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double pLat) &&
+                    double.TryParse(m.Groups[2].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double pLon))
+                {
+                    _store.RecordGpsPoint(linkedDev.Id, pLat, pLon, "SATELLITE");
+                }
+            }
             if (req.air_temp_max.HasValue) { linkedDev.AirTempMax = req.air_temp_max.Value; if (dbDev != null) dbDev.AirTempMax = req.air_temp_max.Value; }
             if (req.air_hum_max.HasValue) { linkedDev.AirHumMax = req.air_hum_max.Value; if (dbDev != null) dbDev.AirHumMax = req.air_hum_max.Value; }
             if (req.probe_temp_min.HasValue) { linkedDev.ProbeTempMin = req.probe_temp_min.Value; if (dbDev != null) dbDev.ProbeTempMin = req.probe_temp_min.Value; }

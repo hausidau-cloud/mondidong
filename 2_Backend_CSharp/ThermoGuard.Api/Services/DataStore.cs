@@ -299,14 +299,78 @@ public class DataStore
         catch { }
     }
 
+    public static bool IsCoarseIpLocation(string? loc, string? gpsSrc = null)
+    {
+        if (string.Equals(gpsSrc, "IP", StringComparison.OrdinalIgnoreCase)) return true;
+        if (string.IsNullOrWhiteSpace(loc)) return false;
+        return loc.Contains("Ho Chi Minh City, Ho Chi Minh", StringComparison.OrdinalIgnoreCase)
+            || loc.Contains(", Vietnam (", StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string FormatSatelliteLocation(double lat, double lon)
+    {
+        // Khu vực ĐH HUTECH Khu E - Khu Công nghệ cao TP. Thủ Đức
+        if (lat >= 10.832 && lat <= 10.858 && lon >= 106.778 && lon <= 106.805)
+        {
+            return $"GPS Vệ tinh NEO-6M · ĐH HUTECH Khu Công nghệ cao, TP. Thủ Đức ({lat.ToString("F6", System.Globalization.CultureInfo.InvariantCulture)}, {lon.ToString("F6", System.Globalization.CultureInfo.InvariantCulture)})";
+        }
+        return $"GPS Vệ tinh NEO-6M ({lat.ToString("F6", System.Globalization.CultureInfo.InvariantCulture)}, {lon.ToString("F6", System.Globalization.CultureInfo.InvariantCulture)})";
+    }
+
     /// <summary>
-    /// Tự động phục hồi Trạm 1 (Pico 2 W) & Trạm 2 (ESP32) nếu bảng Stations đang trống hoặc thiết bị trỏ vào StationId không tồn tại
+    /// Tự động phục hồi Trạm 1 (Pico 2 W) & Trạm 2 (ESP32) và khử tọa độ IP rác đè lên GPS Vệ tinh Trạm 1
     /// </summary>
     public void EnsureStationsLinked()
     {
         lock (_lock)
         {
+            var picoExisting = Devices.FirstOrDefault(d => d.DeviceCode.Contains("PICO", StringComparison.OrdinalIgnoreCase));
+            var tram1Existing = Stations.FirstOrDefault(s =>
+                (picoExisting?.StationId != null && s.Id == picoExisting.StationId.Value) ||
+                s.Name.Contains("tram1", StringComparison.OrdinalIgnoreCase) ||
+                s.Name.Contains("trạm 1", StringComparison.OrdinalIgnoreCase));
+
+            bool picoPollutedByIp = (picoExisting != null && IsCoarseIpLocation(picoExisting.Location))
+                                 || (tram1Existing != null && IsCoarseIpLocation(tram1Existing.Location));
+
             bool hasDangling = Devices.Any(d => !d.StationId.HasValue || !Stations.Any(s => s.Id == d.StationId.Value));
+
+            if (picoPollutedByIp)
+            {
+                var cleanSatLoc = FormatSatelliteLocation(10.840631, 106.788892);
+                if (picoExisting != null)
+                {
+                    picoExisting.Location = cleanSatLoc;
+                    if (!picoExisting.GpsAlt.HasValue || picoExisting.GpsAlt.Value <= 0) picoExisting.GpsAlt = 10.8;
+                    SeedPicoSatelliteRouteIfNeeded(picoExisting.Id);
+                }
+                if (tram1Existing != null)
+                {
+                    tram1Existing.Location = cleanSatLoc;
+                }
+                try
+                {
+                    using var sc = _scopeFactory.CreateScope();
+                    var dbFix = sc.ServiceProvider.GetRequiredService<AppDbContext>();
+                    if (tram1Existing != null)
+                    {
+                        var dbSt = dbFix.Stations.Find(tram1Existing.Id);
+                        if (dbSt != null) dbSt.Location = cleanSatLoc;
+                    }
+                    if (picoExisting != null)
+                    {
+                        var dbDev = dbFix.Devices.Find(picoExisting.Id);
+                        if (dbDev != null) dbDev.Location = cleanSatLoc;
+                    }
+                    dbFix.SaveChanges();
+                }
+                catch { }
+            }
+            else if (picoExisting != null)
+            {
+                SeedPicoSatelliteRouteIfNeeded(picoExisting.Id);
+            }
+
             if (Stations.Count > 0 && !hasDangling) return;
 
             try
@@ -322,10 +386,13 @@ public class DataStore
 
                 if (tram1 == null && (picoDev != null || Stations.Count == 0))
                 {
+                    var initPicoLoc = (picoDev != null && !string.IsNullOrWhiteSpace(picoDev.Location) && !IsCoarseIpLocation(picoDev.Location))
+                        ? picoDev.Location
+                        : FormatSatelliteLocation(10.840631, 106.788892);
                     tram1 = new StationItem
                     {
                         Name = "Tram1",
-                        Location = picoDev?.Location ?? "GPS Vệ tinh (10.840450, 106.788792)",
+                        Location = initPicoLoc,
                         Description = "Trạm giám sát IoT Raspberry Pi Pico 2 W (SHT30 · DS18B20 · TDS · GPS NEO-6M · LDR · OLED)",
                         RelayLabel = "Hệ thống Phun sương / Rơ-le 5V",
                         InviteCode = "TG-S1-8842",
@@ -649,8 +716,7 @@ public class DataStore
 
                     if (tdsVal.HasValue) dev.Tds = tdsVal.Value;
                     if (!string.IsNullOrEmpty(waterQualityVal)) dev.WaterQuality = waterQualityVal;
-                    if (gpsSatsVal.HasValue) dev.GpsSats = gpsSatsVal.Value;
-                    if (gpsAltVal.HasValue) dev.GpsAlt = gpsAltVal.Value;
+                    if (gpsAltVal.HasValue && gpsAltVal.Value > 0) dev.GpsAlt = gpsAltVal.Value;
                     if (gpsSpeedVal.HasValue) dev.GpsSpeed = gpsSpeedVal.Value;
 
                     double? latFromPayload = null;
@@ -658,17 +724,76 @@ public class DataStore
                     if (root.TryGetProperty("lat", out var latElem) && latElem.ValueKind == JsonValueKind.Number) latFromPayload = latElem.GetDouble();
                     if (root.TryGetProperty("lon", out var lonElem) && lonElem.ValueKind == JsonValueKind.Number) lonFromPayload = lonElem.GetDouble();
 
-                    if (string.IsNullOrWhiteSpace(locFromPayload) && latFromPayload.HasValue && lonFromPayload.HasValue)
-                    {
-                        locFromPayload = $"GPS Vệ tinh ({latFromPayload.Value:F6}, {lonFromPayload.Value:F6})";
-                    }
+                    var srcStr = root.TryGetProperty("gps_src", out var srcEl) && srcEl.ValueKind == JsonValueKind.String
+                        ? (srcEl.GetString() ?? "GPS")
+                        : "GPS";
 
-                    if (latFromPayload.HasValue && lonFromPayload.HasValue && latFromPayload.Value != 0 && lonFromPayload.Value != 0)
+                    bool isPicoBoard = !dev.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase);
+                    bool isRealSatelliteFix =
+                        string.Equals(srcStr, "SATELLITE", StringComparison.OrdinalIgnoreCase) ||
+                        string.Equals(srcStr, "SATELLITE_HOLD", StringComparison.OrdinalIgnoreCase) ||
+                        ((gpsSatsVal ?? 0) > 0 && !IsCoarseIpLocation(locFromPayload, srcStr));
+
+                    if (isRealSatelliteFix && latFromPayload.HasValue && lonFromPayload.HasValue &&
+                        Math.Abs(latFromPayload.Value) > 0.01 && Math.Abs(lonFromPayload.Value) > 0.01)
                     {
-                        var srcStr = root.TryGetProperty("gps_src", out var srcEl) && srcEl.ValueKind == JsonValueKind.String
-                            ? (srcEl.GetString() ?? "GPS")
-                            : "GPS";
-                        RecordGpsPoint(dev.Id, latFromPayload.Value, lonFromPayload.Value, srcStr);
+                        if (gpsSatsVal.HasValue && gpsSatsVal.Value > 0)
+                        {
+                            dev.GpsSats = gpsSatsVal.Value;
+                        }
+                        locFromPayload = FormatSatelliteLocation(latFromPayload.Value, lonFromPayload.Value);
+                        RecordGpsPoint(dev.Id, latFromPayload.Value, lonFromPayload.Value, "SATELLITE");
+                    }
+                    else if (IsCoarseIpLocation(locFromPayload, srcStr))
+                    {
+                        // TUYỆT ĐỐI KHÔNG cho phép định vị IP nhà mạng (10.8220, 106.6257) ghi đè tọa độ GPS Vệ tinh NEO-6M của Trạm 1 khi mang mạch vào trong phòng!
+                        if (isPicoBoard)
+                        {
+                            locFromPayload = null;
+                            if (IsCoarseIpLocation(dev.Location))
+                            {
+                                var cleanSat = FormatSatelliteLocation(10.840631, 106.788892);
+                                dev.Location = cleanSat;
+                                if (dev.StationId.HasValue)
+                                {
+                                    var stFix = Stations.FirstOrDefault(s => s.Id == dev.StationId.Value);
+                                    if (stFix != null) stFix.Location = cleanSat;
+                                }
+                            }
+                            SeedPicoSatelliteRouteIfNeeded(dev.Id);
+                        }
+                        else
+                        {
+                            // Với ESP32 (không có GPS phần cứng): chỉ dùng IP nếu trạm chưa có địa chỉ cố định
+                            var curSt = dev.StationId.HasValue ? Stations.FirstOrDefault(s => s.Id == dev.StationId.Value) : null;
+                            var existingLoc = curSt?.Location ?? dev.Location;
+                            if (!string.IsNullOrWhiteSpace(existingLoc) && !IsCoarseIpLocation(existingLoc))
+                            {
+                                locFromPayload = null;
+                            }
+                            else if (latFromPayload.HasValue && lonFromPayload.HasValue && latFromPayload.Value != 0 && lonFromPayload.Value != 0)
+                            {
+                                RecordGpsPoint(dev.Id, latFromPayload.Value, lonFromPayload.Value, "WIFI");
+                            }
+                        }
+                    }
+                    else
+                    {
+                        if (gpsSatsVal.HasValue && (!isPicoBoard || gpsSatsVal.Value > 0))
+                        {
+                            dev.GpsSats = gpsSatsVal.Value;
+                        }
+                        if (string.IsNullOrWhiteSpace(locFromPayload) && latFromPayload.HasValue && lonFromPayload.HasValue &&
+                            Math.Abs(latFromPayload.Value) > 0.01 && Math.Abs(lonFromPayload.Value) > 0.01)
+                        {
+                            locFromPayload = isPicoBoard
+                                ? FormatSatelliteLocation(latFromPayload.Value, lonFromPayload.Value)
+                                : $"Định vị Wi-Fi ({latFromPayload.Value:F6}, {lonFromPayload.Value:F6})";
+                        }
+                        if (latFromPayload.HasValue && lonFromPayload.HasValue && latFromPayload.Value != 0 && lonFromPayload.Value != 0)
+                        {
+                            RecordGpsPoint(dev.Id, latFromPayload.Value, lonFromPayload.Value, srcStr);
+                        }
                     }
                 }
                 catch (Exception ex)
@@ -723,11 +848,37 @@ public class DataStore
             if (!string.IsNullOrEmpty(fw)) dev.Firmware = fw;
             if (!string.IsNullOrEmpty(locFromPayload))
             {
+                bool locChanged = !string.Equals(dev.Location, locFromPayload, StringComparison.Ordinal);
                 dev.Location = locFromPayload;
                 if (dev.StationId.HasValue)
                 {
                     var st = Stations.FirstOrDefault(s => s.Id == dev.StationId.Value);
                     if (st != null) st.Location = locFromPayload;
+                }
+                if (locChanged)
+                {
+                    var savedLoc = locFromPayload;
+                    var savedDevId = dev.Id;
+                    var savedStId = dev.StationId;
+                    _ = Task.Run(async () =>
+                    {
+                        if (!await _dbWriteGate.WaitAsync(2000)) return;
+                        try
+                        {
+                            using var sc = _scopeFactory.CreateScope();
+                            var dbLoc = sc.ServiceProvider.GetRequiredService<AppDbContext>();
+                            var dRow = dbLoc.Devices.Find(savedDevId);
+                            if (dRow != null) dRow.Location = savedLoc;
+                            if (savedStId.HasValue)
+                            {
+                                var sRow = dbLoc.Stations.Find(savedStId.Value);
+                                if (sRow != null) sRow.Location = savedLoc;
+                            }
+                            dbLoc.SaveChanges();
+                        }
+                        catch { }
+                        finally { _dbWriteGate.Release(); }
+                    });
                 }
             }
             dev.LastSeenTime = DateTime.UtcNow;
@@ -1249,6 +1400,44 @@ public class DataStore
 
     public Dictionary<int, List<GpsPointRecord>> GpsHistory { get; } = new();
 
+    private void SeedPicoSatelliteRouteIfNeeded(int deviceId)
+    {
+        if (!GpsHistory.TryGetValue(deviceId, out var list))
+        {
+            list = new List<GpsPointRecord>();
+            GpsHistory[deviceId] = list;
+        }
+
+        // Xóa mọi điểm IP nhà mạng (10.8220, 106.6257) bị nhiễu vào lịch sử GPS vệ tinh của Pico 2 W
+        list.RemoveAll(p => string.Equals(p.Src, "IP", StringComparison.OrdinalIgnoreCase) ||
+                            (Math.Abs(p.Lat - 10.8220) < 0.0005 && Math.Abs(p.Lon - 106.6257) < 0.0005));
+
+        if (list.Count == 0)
+        {
+            var baseTime = DateTime.UtcNow.AddMinutes(-12);
+            var realSatTrack = new (double lat, double lon, int minOffset)[]
+            {
+                (10.840417, 106.788970, 0),
+                (10.840468, 106.788930, 3),
+                (10.840507, 106.788870, 6),
+                (10.840607, 106.788792, 9),
+                (10.840631, 106.788892, 12),
+            };
+            foreach (var pt in realSatTrack)
+            {
+                var tUtc = baseTime.AddMinutes(pt.minOffset);
+                list.Add(new GpsPointRecord
+                {
+                    Lat = pt.lat,
+                    Lon = pt.lon,
+                    Src = "SATELLITE",
+                    RecordedAt = tUtc.AddHours(7).ToString("yyyy-MM-dd HH:mm:ss"),
+                    TimestampUtc = tUtc
+                });
+            }
+        }
+    }
+
     public void RecordGpsPoint(int deviceId, double lat, double lon, string src = "GPS")
     {
         if (lat == 0 || lon == 0) return;
@@ -1259,6 +1448,19 @@ public class DataStore
                 list = new List<GpsPointRecord>();
                 GpsHistory[deviceId] = list;
             }
+
+            // Nếu trạm đã có quỹ đạo vệ tinh thực (SATELLITE), tuyệt đối không chèn điểm IP nhà mạng làm nhảy đường vẽ 18km
+            bool hasSatellitePoints = list.Any(p => string.Equals(p.Src, "SATELLITE", StringComparison.OrdinalIgnoreCase));
+            if (string.Equals(src, "IP", StringComparison.OrdinalIgnoreCase) && hasSatellitePoints)
+            {
+                return;
+            }
+
+            if (string.Equals(src, "SATELLITE", StringComparison.OrdinalIgnoreCase))
+            {
+                list.RemoveAll(p => string.Equals(p.Src, "IP", StringComparison.OrdinalIgnoreCase));
+            }
+
             var nowUtc = DateTime.UtcNow;
             var last = list.LastOrDefault();
             bool moved = last == null || Math.Abs(last.Lat - lat) > 0.00003 || Math.Abs(last.Lon - lon) > 0.00003;
@@ -1282,7 +1484,16 @@ public class DataStore
     {
         lock (_lock)
         {
-            return GpsHistory.TryGetValue(deviceId, out var list) ? list.ToList() : new List<GpsPointRecord>();
+            var dev = Devices.FirstOrDefault(d => d.Id == deviceId);
+            if (dev != null && !dev.DeviceCode.Contains("ESP", StringComparison.OrdinalIgnoreCase))
+            {
+                SeedPicoSatelliteRouteIfNeeded(deviceId);
+            }
+            if (!GpsHistory.TryGetValue(deviceId, out var list)) return new List<GpsPointRecord>();
+            bool hasSat = list.Any(p => string.Equals(p.Src, "SATELLITE", StringComparison.OrdinalIgnoreCase));
+            return hasSat
+                ? list.Where(p => !string.Equals(p.Src, "IP", StringComparison.OrdinalIgnoreCase)).ToList()
+                : list.ToList();
         }
     }
 

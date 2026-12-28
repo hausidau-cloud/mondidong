@@ -372,6 +372,44 @@ def connect_wifi_auto():
 # ==============================================================
 gps_buffer = b""
 last_gps_diag_ms = 0
+last_gps_save_ms = 0
+GPS_CACHE_FILE = "last_gps.json"
+
+def load_saved_gps():
+    try:
+        with open(GPS_CACHE_FILE, "r") as f:
+            d = json.loads(f.read())
+        lat = d.get("lat")
+        lon = d.get("lon")
+        if lat and lon:
+            state["gps_lat"] = float(lat)
+            state["gps_lon"] = float(lon)
+            state["lat"] = float(lat)
+            state["lon"] = float(lon)
+            if d.get("alt"):
+                state["gps_alt_m"] = float(d["alt"])
+            state["gps_src"] = "SATELLITE_HOLD"
+            print("🛰️ [GPS-CACHE] Da khoi phuc toa do ve tinh NEO-6M gan nhat:", lat, lon)
+    except Exception:
+        pass
+
+def save_gps_cache(lat, lon):
+    global last_gps_save_ms
+    now_t = time.ticks_ms()
+    if last_gps_save_ms != 0 and time.ticks_diff(now_t, last_gps_save_ms) < 60000:
+        return
+    last_gps_save_ms = now_t
+    try:
+        with open(GPS_CACHE_FILE, "w") as f:
+            f.write(json.dumps({
+                "lat": lat,
+                "lon": lon,
+                "alt": state.get("gps_alt_m") or 0,
+            }))
+    except Exception:
+        pass
+
+load_saved_gps()
 
 def _verify_nmea_checksum(line_str):
     try:
@@ -460,6 +498,7 @@ def poll_gps():
                                     state["lon"] = lon
                                     state["gps_src"] = "SATELLITE"
                                     state["gps_last_fix_ms"] = time.ticks_ms()
+                                    save_gps_cache(lat, lon)
                                     if not was_fixed:
                                         print("🛰️ [GPS-FIX] DA KHOA VE TINH THANH CONG! Lat={}, Lon={}".format(lat, lon))
                                 try:
@@ -469,11 +508,17 @@ def poll_gps():
                                 except Exception:
                                     pass
                             elif status == 'V':
-                                # Neu tam thoi mat khoa, duy tri toa do cu neu vua fix duoi 60 giay
+                                # Khi mang mach vao trong phong kin bi tran be tong chan song ve tinh:
+                                # GIU NGUYEN toa do ve tinh NEO-6M cuoi cung (SATELLITE_HOLD), KHONG ghi de bang IP nha mang!
                                 if state.get("gps_fixed") and time.ticks_diff(time.ticks_ms(), state.get("gps_last_fix_ms", 0)) > 60000:
                                     state["gps_fixed"] = False
-                                    state["gps_src"] = "NONE"
-                                    resolve_auto_location()
+                                    if state.get("gps_lat") is not None and state.get("gps_lon") is not None:
+                                        state["lat"] = state["gps_lat"]
+                                        state["lon"] = state["gps_lon"]
+                                        state["gps_src"] = "SATELLITE_HOLD"
+                                    else:
+                                        state["gps_src"] = "NONE"
+                                        resolve_auto_location()
 
                     # 2. Ban tin GGA: $..GGA,time,lat,N/S,lon,E/W,fix_quality,num_sats,hdop,alt,M,...
                     elif len(clean_line) > 6 and clean_line[3:6] == "GGA":
@@ -495,6 +540,7 @@ def poll_gps():
                                     state["lon"] = lon
                                     state["gps_src"] = "SATELLITE"
                                     state["gps_last_fix_ms"] = time.ticks_ms()
+                                    save_gps_cache(lat, lon)
                                     if not was_fixed:
                                         print("🛰️ [GPS-FIX] DA KHOA VE TINH THANH CONG! Lat={}, Lon={}".format(lat, lon))
                             try:
@@ -535,13 +581,13 @@ def resolve_auto_location():
        2. Neu chua co song ve tinh (trong phong kin) -> Dung bang Wi-Fi da biet (NHA TRO 102...)
        3. Neu la Wi-Fi moi -> Tu dong fallback qua IP Public
     """
-    # 1. Uu tien 1: Toa do ve tinh tu phan cung GPS NEO-6M
-    if state.get("gps_fixed") and state.get("gps_lat") is not None:
+    # 1. Uu tien 1: Toa do ve tinh tu phan cung GPS NEO-6M (bao gom ca che do giu toa do trong nha SATELLITE_HOLD)
+    if state.get("gps_lat") is not None and state.get("gps_lon") is not None:
         state["lat"] = state["gps_lat"]
         state["lon"] = state["gps_lon"]
-        state["gps_src"] = "SATELLITE"
+        state["gps_src"] = "SATELLITE" if state.get("gps_fixed") else "SATELLITE_HOLD"
         print("==================================================")
-        print("🛰️ [GPS-SATELLITE] TOA DO VE TINH THUC TE TU NEO-6M:")
+        print("🛰️ [GPS-SATELLITE] TOA DO VE TINH TU NEO-6M:")
         print(">> Toa do (Lat, Lon) : {}, {}".format(state["lat"], state["lon"]))
         print(">> So ve tinh nhan   : {}".format(state.get("gps_sats", 0)))
         print(">> Xem tren Google Maps: https://www.google.com/maps?q={},{}".format(state["lat"], state["lon"]))
@@ -826,7 +872,7 @@ def send_to_backend():
         return False
 
     loc_display = None
-    if state.get("gps_fixed") and state.get("gps_lat") is not None:
+    if (state.get("gps_fixed") or state.get("gps_src") in ("SATELLITE", "SATELLITE_HOLD")) and state.get("lat") is not None:
         loc_display = "GPS Vệ tinh ({:.6f}, {:.6f})".format(state["lat"], state["lon"])
     elif state.get("address"):
         if state["lat"] is not None and state["lon"] is not None:

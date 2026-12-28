@@ -5,8 +5,10 @@ import {
   CloudSun,
   Cpu,
   Droplets,
+  ExternalLink,
   Flame,
   Gauge,
+  MapPin,
   Moon,
   Satellite,
   Sun,
@@ -26,7 +28,7 @@ import {
 } from 'recharts';
 import { api } from '../../lib/api';
 import { downloadChartAsPng } from '../../lib/exportChart';
-import { formatReadingStatus, isEsp32Station } from '../../types/models';
+import { formatReadingStatus, isEsp32Station, parseCoordinates } from '../../types/models';
 import type { ReadingRow, SeriesPoint, Station, WeatherInfo } from '../../types/models';
 
 interface Props {
@@ -87,9 +89,65 @@ export const OverviewTab: React.FC<Props> = ({ station }) => {
       : null;
 
   const st24 = station.stats24h;
+  const geo = parseCoordinates(station.location);
+  const isSatLoc =
+    !esp && ((station.location || '').includes('Vệ tinh') || (station.gps_sats ?? 0) > 0);
 
   return (
     <div className="space-y-6">
+      {/* Live GPS NEO-6M / Wi-Fi Location Banner */}
+      <div className="tg-card p-4 border-sky-400/30 bg-gradient-to-r from-[#0C1826] via-[#0F1823] to-[#0B1620] flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div
+            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+              isSatLoc
+                ? 'bg-sky-500/15 border-sky-400/40 text-sky-300'
+                : 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+            }`}
+          >
+            {isSatLoc ? <Satellite className="w-5 h-5" /> : <MapPin className="w-5 h-5" />}
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-sky-300">
+                {isSatLoc ? 'Định vị Vệ tinh GPS U-blox NEO-6M' : 'Vị trí & Định vị Wi-Fi'}
+              </span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                  isSatLoc
+                    ? 'bg-sky-500/15 text-sky-200 border-sky-400/35'
+                    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                }`}
+              >
+                {isSatLoc
+                  ? (station.gps_sats ?? 0) > 0
+                    ? `${station.gps_sats} VỆ TINH LIVE`
+                    : 'CHỐT TỌA ĐỘ NEO-6M'
+                  : 'GPS WI-FI'}
+              </span>
+            </div>
+            <div className="text-sm font-bold text-white mt-0.5 truncate">
+              {station.location || geo.address}
+            </div>
+            <div className="text-xs text-slate-400 font-mono-num mt-0.5">
+              Tọa độ WGS84: {geo.lat.toFixed(6)}°N, {geo.lon.toFixed(6)}°E
+              {!esp && station.gps_alt != null && station.gps_alt > 0
+                ? ` · Độ cao: ${station.gps_alt.toFixed(1)} m`
+                : ''}
+            </div>
+          </div>
+        </div>
+
+        <a
+          href={`https://www.google.com/maps?q=${geo.lat.toFixed(6)},${geo.lon.toFixed(6)}`}
+          target="_blank"
+          rel="noreferrer"
+          className="px-3.5 py-2 rounded-xl bg-sky-500/15 border border-sky-400/35 text-sky-200 text-xs font-bold flex items-center gap-1.5 hover:bg-sky-500/25 transition shrink-0"
+        >
+          <ExternalLink className="w-3.5 h-3.5" /> Mở Google Maps
+        </a>
+      </div>
+
       {/* Main Sensor Cards */}
       <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
         <div className="tg-card p-4 border-sky-500/25">
@@ -185,8 +243,13 @@ export const OverviewTab: React.FC<Props> = ({ station }) => {
               </span>
               <span className="flex items-center gap-1.5">
                 <Satellite className="w-4 h-4 text-emerald-400" />
-                GPS: <strong className="font-mono-num text-white">{station.gps_sats ?? 0} vệ tinh</strong>
-                {station.gps_alt != null && <span className="text-slate-400 font-mono-num">({station.gps_alt.toFixed(0)}m)</span>}
+                GPS:{' '}
+                <strong className="font-mono-num text-white">
+                  {(station.gps_sats ?? 0) > 0 ? `${station.gps_sats} vệ tinh` : 'NEO-6M (Chốt tọa độ)'}
+                </strong>
+                {station.gps_alt != null && station.gps_alt > 0 && (
+                  <span className="text-slate-400 font-mono-num">({station.gps_alt.toFixed(1)}m)</span>
+                )}
               </span>
             </>
           )}
