@@ -680,8 +680,8 @@ def main():
         try:
             now = time.ticks_ms()
 
-            # 0. Kiem tra lenh MQTT Real-time (< 0.2s)
-            mqtt_cmd.poll()
+            # 0. Uu tien giai phong RAM cho ket noi HTTPS Cloud tren ESP32 (tranh loi ENOMEM)
+            # Nhan lenh dieu khien LED (ON/OFF/AUTO) truc tiep tu phan hoi HTTP POST moi 3 giay.
 
             # 1. Tu dong thu lai ket noi Wi-Fi moi 10s neu mat mang (giong Pico 2 W)
             if not wlan.isconnected() and time.ticks_diff(now, last_wifi_retry) > 10000:
