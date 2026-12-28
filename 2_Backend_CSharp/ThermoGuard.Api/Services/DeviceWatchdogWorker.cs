@@ -21,6 +21,9 @@ public class DeviceWatchdogWorker : BackgroundService
             {
                 var now = DateTime.UtcNow;
 
+                // 0. Dam bao Backend luon ket noi & lang nghe telemetry MQTT tu ESP32 / Pico
+                await _mqtt.EnsureListeningAsync();
+
                 // 1. Kiem tra hen gio dem nguoc & thoi gian bieu Ro-le (Smart Scheduler: COUNTDOWN + DAILY)
                 List<Models.RelayScheduleItem> dueSchedules;
                 lock (_store)

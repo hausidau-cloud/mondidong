@@ -430,6 +430,16 @@ def send_to_backend():
         "sig": sig,
     }
 
+    # Uu tien gui telemetry qua MQTT TCP (port 1883 - khong SSL, sieu nhe, 0.1s)
+    if not mqtt_cmd.connected:
+        mqtt_cmd.connect()
+    if mqtt_cmd.connected:
+        tel_topic = "thermoguard/devices/{}/telemetry".format(config.DEVICE_CODE.strip().replace(" ", "_").upper())
+        if mqtt_cmd.publish(tel_topic, json.dumps(body)):
+            print(">> [MQTT-TX] Gui thanh cong | Temp: {} C | Hum: {} % | LED: {} ({}) | RSSI: {}".format(
+                state["temp"], state["hum"], "BAT" if state["led"] else "TAT", state["mode"], rssi_val))
+            return True
+
     r = None
     try:
         gc.collect()
@@ -638,6 +648,22 @@ class SimpleMqttCmd:
         except Exception:
             self.close()
 
+    def publish(self, topic_str, payload_str):
+        if not self.connected or not self.sock:
+            return False
+        try:
+            t_b = self._str(topic_str)
+            p_b = payload_str.encode("utf-8")
+            pkt = b"\x30" + self._enc_len(len(t_b) + len(p_b)) + t_b + p_b
+            self.sock.settimeout(3.0)
+            self.sock.sendall(pkt)
+            self.sock.setblocking(False)
+            return True
+        except Exception as e:
+            print(">> [MQTT] Loi publish:", e)
+            self.close()
+            return False
+
     def _handle_cmd(self, txt):
         try:
             cmd = json.loads(txt)
@@ -680,8 +706,8 @@ def main():
         try:
             now = time.ticks_ms()
 
-            # 0. Uu tien giai phong RAM cho ket noi HTTPS Cloud tren ESP32 (tranh loi ENOMEM)
-            # Nhan lenh dieu khien LED (ON/OFF/AUTO) truc tiep tu phan hoi HTTP POST moi 3 giay.
+            # 0. Duy tri kenh MQTT Real-time 2 chieu (< 0.2s): gui nhiet do & nhan lenh dieu khien LED
+            mqtt_cmd.poll()
 
             # 1. Tu dong thu lai ket noi Wi-Fi moi 10s neu mat mang (giong Pico 2 W)
             if not wlan.isconnected() and time.ticks_diff(now, last_wifi_retry) > 10000:

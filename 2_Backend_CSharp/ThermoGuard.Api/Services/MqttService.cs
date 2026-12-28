@@ -11,13 +11,15 @@ public class MqttService
 {
     private readonly IConfiguration _config;
     private readonly ILogger<MqttService> _logger;
+    private readonly DataStore _store;
     private IMqttClient? _client;
     private readonly SemaphoreSlim _connLock = new(1, 1);
 
-    public MqttService(IConfiguration config, ILogger<MqttService> logger)
+    public MqttService(IConfiguration config, ILogger<MqttService> logger, DataStore store)
     {
         _config = config;
         _logger = logger;
+        _store = store;
     }
 
     public static string SanitizeCode(string deviceCode)
@@ -40,6 +42,32 @@ public class MqttService
             var factory = new MqttFactory();
             _client = factory.CreateMqttClient();
 
+            _client.ApplicationMessageReceivedAsync += e =>
+            {
+                try
+                {
+                    var topic = e.ApplicationMessage.Topic ?? "";
+                    if (topic.EndsWith("/telemetry", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var payloadStr = e.ApplicationMessage.ConvertPayloadToString();
+                        var req = JsonSerializer.Deserialize<Models.IngestRequest>(payloadStr);
+                        if (req != null && !string.IsNullOrWhiteSpace(req.DeviceCode))
+                        {
+                            var (ok, err, _) = _store.ProcessIngest(req, "MQTT");
+                            if (ok)
+                                _logger.LogInformation("[MQTT-IN] Telemetry OK from {Code}", req.DeviceCode);
+                            else
+                                _logger.LogWarning("[MQTT-IN] Rejected {Code}: {Err}", req.DeviceCode, err);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning("[MQTT-IN] Parse error: {Msg}", ex.Message);
+                }
+                return Task.CompletedTask;
+            };
+
             var options = new MqttClientOptionsBuilder()
                 .WithTcpServer(broker, port)
                 .WithClientId($"ThermoGuardApi_{Guid.NewGuid().ToString("N")[..8]}")
@@ -48,7 +76,8 @@ public class MqttService
                 .Build();
 
             await _client.ConnectAsync(options);
-            _logger.LogInformation("[MQTT] Kết nối thành công tới broker {Broker}:{Port}", broker, port);
+            await _client.SubscribeAsync("thermoguard/devices/+/telemetry");
+            _logger.LogInformation("[MQTT] Kết nối & lắng nghe telemetry thành công tại {Broker}:{Port}", broker, port);
             return _client;
         }
         catch (Exception ex)
@@ -60,6 +89,11 @@ public class MqttService
         {
             _connLock.Release();
         }
+    }
+
+    public async Task EnsureListeningAsync()
+    {
+        await EnsureConnectedAsync();
     }
 
     public async Task<bool> PublishCommandAsync(string deviceCode, string mode, int relayState, string? oledMsg = null, string? otaUrl = null)
