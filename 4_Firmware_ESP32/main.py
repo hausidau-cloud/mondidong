@@ -558,6 +558,14 @@ def send_to_backend():
 
     except Exception as e:
         print(">> [CLOUD] Loi truyen:", e)
+        if "ENOMEM" in str(e) or "12" in str(e):
+            # Giai phong RAM khi bat tay TLS tren ESP32
+            try:
+                mqtt_cmd.close()
+            except Exception:
+                pass
+            gc.collect()
+            time.sleep_ms(500)
         return False
     finally:
         if r is not None:
@@ -776,7 +784,7 @@ def main():
                     state["dew"] = dew_point(t, h)
 
             # 4. Kiem tra chu ky va gui len Cloud
-            interval_ms = state["interval"] * 1000
+            interval_ms = max(3000, state["interval"] * 1000)
 
             if time.ticks_diff(now, last_send) >= interval_ms:
                 last_send = now
