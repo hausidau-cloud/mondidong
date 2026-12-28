@@ -22,7 +22,8 @@ import type { AppUser, ReadingRow, Station } from '../../types/models';
 
 export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
   const { isAdmin, refreshStations, toast } = useSession();
-  const devId = station.device_id ?? station.id;
+  const hasDevice = Boolean(station.device_id);
+  const devId = station.device_id ?? 0;
   const stId = station.station_id ?? station.id;
   const esp = isEsp32Station(station);
 
@@ -66,6 +67,10 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!hasDevice) {
+      toast('Trạm này chưa gắn thiết bị phần cứng (Pico 2 W / ESP32) nên chưa lưu được ngưỡng cảm biến.', 'error');
+      return;
+    }
     setSaving(true);
     try {
       await api.saveThresholds(devId, form);
@@ -93,6 +98,10 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
   };
 
   const handleRevealKey = async () => {
+    if (!hasDevice) {
+      toast('Trạm này chưa gắn thiết bị phần cứng nên chưa có API Key.', 'error');
+      return;
+    }
     if (!adminPass) {
       toast('Vui lòng nhập mật khẩu Admin để xem khóa bí mật.', 'error');
       return;
@@ -107,6 +116,10 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
   };
 
   const handleRotateKey = async () => {
+    if (!hasDevice) {
+      toast('Trạm này chưa gắn thiết bị phần cứng nên chưa thể đổi API Key.', 'error');
+      return;
+    }
     if (!adminPass) {
       toast('Vui lòng nhập mật khẩu Admin để cấp lại API Key mới.', 'error');
       return;
@@ -255,34 +268,53 @@ export const ConfigTab: React.FC<{ station: Station }> = ({ station }) => {
 
           {isAdmin && (
             <div className="space-y-2.5 pt-2 border-t border-slate-800">
-              <label className="block text-xs text-slate-400">Mật khẩu Admin (để xem / đổi khóa bí mật)</label>
-              <input
-                type="password"
-                className="tg-input w-full text-sm"
-                placeholder="Nhập mật khẩu Admin..."
-                value={adminPass}
-                onChange={(e) => setAdminPass(e.target.value)}
-              />
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={handleRevealKey}
-                  className="flex-1 py-2 rounded-xl bg-[#141C26] border border-slate-700 text-xs font-semibold text-sky-300 hover:border-sky-400 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <KeyRound className="w-3.5 h-3.5" /> Xem API Key
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRotateKey}
-                  className="flex-1 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" /> Đổi Key mới
-                </button>
-              </div>
-              {revealedKey && (
-                <div className="p-3 rounded-xl bg-emerald-950/50 border border-emerald-500/35 font-mono-num text-xs text-emerald-300 break-all">
-                  API_KEY = "{revealedKey}"
+              {!hasDevice ? (
+                <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-400/35 text-xs text-amber-200 leading-relaxed">
+                  <strong>Trạm chưa gắn mạch phần cứng:</strong> Bản thân Trạm chỉ có <strong>Mã mời ({station.invite_code || `TG-S${station.id}-8842`})</strong> để khách quét QR. Để có <strong>API Key</strong> nạp vào mạch, hãy vào mục <strong>Thiết bị Phần cứng → + Thêm thiết bị</strong> rồi gắn vào trạm này.
                 </div>
+              ) : (
+                <>
+                  <label className="block text-xs text-slate-400">Mật khẩu Admin (để xem / đổi khóa bí mật)</label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    className="tg-input w-full text-sm"
+                    placeholder="Nhập mật khẩu Admin..."
+                    value={adminPass}
+                    onChange={(e) => setAdminPass(e.target.value)}
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={handleRevealKey}
+                      className="flex-1 py-2 rounded-xl bg-[#141C26] border border-slate-700 text-xs font-semibold text-sky-300 hover:border-sky-400 flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" /> Xem API Key
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRotateKey}
+                      className="flex-1 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-xs font-semibold text-rose-300 hover:bg-rose-500/25 flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" /> Đổi Key mới
+                    </button>
+                  </div>
+                  {revealedKey && (
+                    <div className="p-3 rounded-xl bg-emerald-950/50 border border-emerald-500/35 font-mono-num text-xs text-emerald-300 break-all flex items-center justify-between gap-2">
+                      <span>API_KEY = "{revealedKey}"</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard?.writeText(revealedKey);
+                          toast('Đã copy API Key vào clipboard!', 'success');
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-500 text-[#04131D] font-bold text-[11px] shrink-0 cursor-pointer"
+                      >
+                        Copy
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}

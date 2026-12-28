@@ -25,6 +25,7 @@ export const DevicesPage: React.FC = () => {
   const { stations, refreshStations, toast } = useSession();
   const [devices, setDevices] = useState<Station[]>([]);
   const [showAdd, setShowAdd] = useState(false);
+  const [createdKeyInfo, setCreatedKeyInfo] = useState<{ code: string; apiKey: string } | null>(null);
   const [editing, setEditing] = useState<Station | null>(null);
   const [editForm, setEditForm] = useState({
     name: '',
@@ -65,7 +66,12 @@ export const DevicesPage: React.FC = () => {
         relay_label: form.relay_label,
         ...(form.api_key.trim() ? { api_key: form.api_key.trim() } : {}),
       });
-      toast(`Đã thêm thiết bị! API Key: ${res.api_key || 'Đã sinh tự động'}`, 'success');
+      const newKey = res.api_key || res.device?.api_key || '';
+      const newCode = res.device?.device_code || form.device_code.trim().toUpperCase();
+      if (newKey) {
+        setCreatedKeyInfo({ code: newCode, apiKey: newKey });
+      }
+      toast(`Đã thêm thiết bị ${newCode}! Copy API Key bên dưới để nạp vào config.py.`, 'success');
       setShowAdd(false);
       setForm({
         device_code: '',
@@ -128,6 +134,39 @@ export const DevicesPage: React.FC = () => {
           <Plus className="w-4 h-4" /> Thêm thiết bị
         </button>
       </div>
+
+      {createdKeyInfo && (
+        <div className="tg-card p-4 border-emerald-500/45 bg-emerald-950/35 flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-emerald-300 flex items-center gap-1.5">
+              <KeyRound className="w-4 h-4" />
+              Đã sinh API Key mới cho mạch {createdKeyInfo.code} — Dán vào file config.py của mạch:
+            </div>
+            <div className="mt-1.5 font-mono-num text-xs text-white break-all bg-[#0B1119] px-3 py-2 rounded-lg border border-emerald-500/30">
+              DEVICE_CODE = "{createdKeyInfo.code}" &nbsp;|&nbsp; API_KEY = "{createdKeyInfo.apiKey}"
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(createdKeyInfo.apiKey);
+                toast('Đã copy API Key vào clipboard!', 'success');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-emerald-500 text-[#04131D] text-xs font-bold hover:bg-emerald-400 cursor-pointer"
+            >
+              Copy API Key
+            </button>
+            <button
+              type="button"
+              onClick={() => setCreatedKeyInfo(null)}
+              className="p-2 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {showAdd && (
         <form onSubmit={handleCreate} className="tg-card p-5 grid sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
