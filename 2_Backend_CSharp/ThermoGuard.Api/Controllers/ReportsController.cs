@@ -643,23 +643,6 @@ public class ReportsController : ControllerBase
             font-size: 11pt;
             color: #475569;
         }}
-        .stamp-badge {{
-            display: inline-block;
-            border: 2px dashed #b91c1c;
-            color: #b91c1c;
-            border-radius: 50%;
-            width: 110px;
-            height: 110px;
-            padding: 18px 4px;
-            font-size: 9.5pt;
-            font-weight: bold;
-            text-transform: uppercase;
-            transform: rotate(-10deg);
-            opacity: 0.88;
-            margin: 6px auto;
-            line-height: 1.3;
-            box-sizing: border-box;
-        }}
 
         /* Responsive cho màn hình di động: Chống vỡ trang và khoảng trống trắng thừa */
         @media screen and (max-width: 768px) {{
@@ -906,28 +889,16 @@ public class ReportsController : ControllerBase
             </ul>
         </div>
 
-        <!-- VI. XÁC NHẬN CỦA CÁC BÊN -->
+        <!-- VI. NGƯỜI LẬP BIÊN BẢN -->
         <table class='sign-table'>
             <tr>
+                <td></td>
                 <td class='sign-col-item'>
                     <div class='sign-role'>CÁN BỘ / KỸ THUẬT VIÊN LẬP BIÊN BẢN</div>
                     <div class='sign-hint'>(Ký và ghi rõ họ tên)</div>
                     <div class='sign-space'></div>
                     <div class='sign-name'>KTV. Nguyễn Hải Hậu</div>
                     <div class='sign-title'>Kỹ sư Điều hành Hệ thống IoT</div>
-                </td>
-                <td class='sign-col-item'>
-                    <div class='sign-role'>HỘI ĐỒNG ĐÁNH GIÁ / GIẢNG VIÊN HƯỚNG DẪN</div>
-                    <div class='sign-hint'>(Ký tên, đóng dấu xác nhận nghiệm thu)</div>
-                    <div>
-                        <div class='stamp-badge'>
-                            THERMOGUARD<br/>
-                            ★ ĐẠT CHUẨN ★<br/>
-                            XUẤT SẮC - GRADE A
-                        </div>
-                    </div>
-                    <div class='sign-name'>ThS. Trần Gia Huy</div>
-                    <div class='sign-title'>Giảng viên Hướng dẫn Đồ án</div>
                 </td>
             </tr>
         </table>
