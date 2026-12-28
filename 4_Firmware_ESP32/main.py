@@ -136,6 +136,19 @@ def sync_time():
 # ==============================================================
 wlan = network.WLAN(network.STA_IF)
 
+def _wifi_status_name(st):
+    names = {
+        1000: "IDLE",
+        1001: "CONNECTING",
+        1010: "GOT_IP",
+        200: "BEACON_TIMEOUT",
+        201: "NO_AP_FOUND (khong thay ten Wi-Fi / 5GHz)",
+        202: "WRONG_PASSWORD (sai mat khau)",
+        203: "ASSOC_FAIL",
+        204: "HANDSHAKE_TIMEOUT (loi bat tay WPA)",
+    }
+    return names.get(st, str(st))
+
 def connect_wifi(allow_portal=False):
     global wlan
     try:
@@ -144,82 +157,70 @@ def connect_wifi(allow_portal=False):
     except Exception:
         pass
 
-    # Reset sach se radio Wi-Fi cua ESP32 de tranh loi "wifi:sta is connecting"
+    # Khoi dong sach radio Wi-Fi cua ESP32 (khong goi scan() ngay de tranh ban radio)
     try:
         wlan.active(False)
-        time.sleep_ms(150)
-    except Exception:
-        pass
-
-    try:
-        wlan.active(True)
         time.sleep_ms(300)
     except Exception:
         pass
 
     try:
-        wlan.disconnect()
-        time.sleep_ms(200)
+        wlan.active(True)
+        time.sleep_ms(400)
     except Exception:
         pass
 
-    visible_ssids = set()
     try:
-        scan_results = wlan.scan()
-        for item in scan_results:
-            try:
-                name = item[0].decode('utf-8', 'ignore').strip()
-                if name:
-                    visible_ssids.add(name)
-            except Exception:
-                pass
-    except Exception as e:
-        print(">> Scan loi, fallback thu lan luot:", e)
+        wlan.config(pm=0)  # Tat modem-sleep de bat song on dinh hon tren ESP32
+    except Exception:
+        pass
 
-    print(">> Cac mang Wi-Fi nhin thay:", visible_ssids)
-
-    candidates = []
-    for ssid, pwd in config.WIFI_LIST:
-        if not visible_ssids or ssid in visible_ssids:
-            candidates.append((ssid, pwd))
-
+    candidates = list(getattr(config, "WIFI_LIST", []))
     if not candidates:
-        candidates = config.WIFI_LIST
+        print(">> WIFI_LIST trong config.py dang trong!")
+        return False
 
     for ssid, password in candidates:
+        ssid = ssid.strip()
         print(">> ESP32 thu ket noi: '{}' ...".format(ssid))
         try:
-            try:
-                wlan.disconnect()
-                time.sleep_ms(150)
-            except Exception:
-                pass
             wlan.connect(ssid, password)
-        except OSError:
+        except OSError as ex:
             # Xu ly triet de loi Wifi Internal State Error tren chip ESP32
-            print(">> Radio ESP32 can reset lai...")
+            print(">> Radio ESP32 can reset lai ({})...".format(ex))
             try:
                 wlan.active(False)
-                time.sleep_ms(300)
+                time.sleep_ms(400)
                 wlan.active(True)
-                time.sleep_ms(500)
+                time.sleep_ms(600)
                 wlan.connect(ssid, password)
-            except Exception as ex:
-                print(">> Bo qua mang do loi radio:", ex)
+            except Exception as ex2:
+                print(">> Bo qua mang do loi radio:", ex2)
                 continue
         except Exception as ex:
             print(">> Loi ket noi:", ex)
             continue
 
-        wait = 12
+        wait = 20
+        last_st = None
         while wait > 0:
             if wlan.isconnected():
                 break
+            try:
+                st = wlan.status()
+                if st != last_st:
+                    last_st = st
+                    print("   [Wi-Fi] Trang thai:", _wifi_status_name(st))
+                # Dung som neu sai mat khau hoac khong thay mang sau it nhat 4s
+                if st in (201, 202) and wait <= 16:
+                    break
+            except Exception:
+                pass
             # Nhay LED nhe de bao hieu dang ket noi
             led_pin.value(1)
             time.sleep_ms(150)
             led_pin.value(0)
-            time.sleep(0.85)
+            time.sleep_ms(850)
             wait -= 1
 
         if wlan.isconnected():
@@ -228,6 +229,11 @@ def connect_wifi(allow_portal=False):
             print(">> Dia chi IP ESP32:", wlan.ifconfig()[0])
             resolve_auto_location()
             return True
+        else:
+            try:
+                print(">> Ket noi '{}' that bai. Ma loi: {}".format(ssid, _wifi_status_name(wlan.status())))
+            except Exception:
+                pass
 
     print(">> Khong ket noi duoc Wi-Fi nao trong danh sach.")
     if allow_portal:
